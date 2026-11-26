@@ -1,0 +1,11 @@
+{
+  "files-a": [
+    "../data/GRB110112A_INTEGRAL/IBAS110112_trim.fits"
+  ],
+  "t0": 348186361.474,
+  "tstart": -3.8,
+  "tstop": 2.8,
+  "pad-factor": 1.5,
+  "mode": "autocorr",
+  "band-a": "0-1000keV"
+}

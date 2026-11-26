@@ -1,0 +1,12 @@
+{
+  "files-a": [
+    "../data/GRB210112A_HXMT/HEB210112068_HE-Evt_trim.fits"
+  ],
+  "t0": 285039339.55,
+  "tstart": 147.0,
+  "tstop": 165.0,
+  "pad-factor": 1.5,
+  "mode": "autocorr",
+  "band-a": "10-1000keV",
+  "min-dt": 1e-06
+}

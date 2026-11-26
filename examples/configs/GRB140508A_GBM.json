@@ -1,0 +1,11 @@
+{
+  "files-a": [
+    "../data/GRB140508A_GBM/glg_tte_n10_bn140508128_v00_trim.fit"
+  ],
+  "t0": 421211037.598066,
+  "tstart": 2.0,
+  "tstop": 49.0,
+  "pad-factor": 1.5,
+  "mode": "autocorr",
+  "band-a": "10-1000keV"
+}

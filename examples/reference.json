@@ -1,0 +1,35 @@
+[
+  {
+    "name": "GRB140508A_GBM",
+    "instrument": "Fermi/GBM",
+    "note": "long, single NaI",
+    "t90": 47.0,
+    "nbin": 100,
+    "res": 0.001,
+    "fit_width": 0.25,
+    "sigma_ccf": 0.213007,
+    "lag_std": 0.010029
+  },
+  {
+    "name": "GRB210112A_HXMT",
+    "instrument": "Insight-HXMT/HE",
+    "note": "long, bright",
+    "t90": 18.0,
+    "nbin": 750,
+    "res": 0.001,
+    "fit_width": 0.1,
+    "sigma_ccf": 0.133086,
+    "lag_std": 0.035483
+  },
+  {
+    "name": "GRB110112A_INTEGRAL",
+    "instrument": "INTEGRAL/IBAS",
+    "note": "faint, single CCF peak; t0 = GBM trigger 22:24:55.290 UTC as TT in IJD*86400 s",
+    "t90": 6.6,
+    "nbin": 10,
+    "res": 0.001,
+    "fit_width": 0.1,
+    "sigma_ccf": 0.031863,
+    "lag_std": 0.027385
+  }
+]
