@@ -1,4 +1,4 @@
-# delays v3
+# delays v3 (Leone et al., 2025, A&A 701, A50)
 
 Time lags and variability time scales from photon event files of high-energy
 instruments (Fermi/GBM and LAT, INTEGRAL, Insight-HXMT, XMM-Newton, NICER, NuSTAR, ...),
