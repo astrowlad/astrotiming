@@ -1,8 +1,8 @@
 # delays v3 (Leone et al., 2025, A&A 701, A50)
 
 This pipeline was entirely developed during the PhD of Wladimiro Leone which is the author of the paper
-"Time domain astrophysics with transient sources. Delay estimate via Cross Correlation Function techniques"
-You can cite as Leone et al., 2025, A&A 701, A50.
+"Time domain astrophysics with transient sources. Delay estimate via Cross Correlation Function techniques".
+You can cite this pipeline as Leone et al., 2025, A&A 701, A50.
 
 Time lags and variability time scales from photon event files of high-energy
 instruments (Fermi/GBM and LAT, INTEGRAL, Insight-HXMT, XMM-Newton, NICER, NuSTAR, ...),
