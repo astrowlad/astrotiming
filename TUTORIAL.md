@@ -19,7 +19,7 @@ and of every option is in the [manual](manual/main.pdf).
 ## 1. Setup
 
 ```bash
-git clone <[repository-url](https://github.com/astrowlad/astrotiming)> delays
+git clone https://github.com/astrowlad/astrotiming delays
 cd delays
 pip install -r requirements.txt
 python3 run_delays.py --help
