@@ -44,7 +44,10 @@ def main():
         tcol = next(_col(ev, c) for c in TIME_COLUMNS if _col(ev, c))
         m = (e_lo >= band.emin) & (e_hi <= band.emax)
         data = ev.data.copy()
-        data[tcol] = data[tcol] + np.where(m, a.delay, 0.0)
+        # the delay is in seconds; TIME may be in days (e.g. INTEGRAL/IBAS, TIMEUNIT = 'd')
+        unit = str(ev.header.get("TIMEUNIT", ev.columns[tcol].unit or "s")).strip().lower()
+        scale = 86400.0 if unit in ("d", "day", "days") else 1.0
+        data[tcol] = data[tcol] + np.where(m, a.delay / scale, 0.0)
         order = np.argsort(data[tcol], kind="stable")
         new = fits.BinTableHDU(data=data[order], header=ev.header, name=ev.name)
         out = fits.HDUList([h if h is not ev else new for h in hdul])

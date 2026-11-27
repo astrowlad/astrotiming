@@ -11,15 +11,18 @@ and of every option is in the [manual](manual/main.pdf).
 4. [The same run with every option written out](#4-the-same-run-with-every-option-written-out)
 5. [Choosing the parameters by hand](#5-choosing-the-parameters-by-hand)
 6. [Other instruments: INTEGRAL and Insight-HXMT](#6-other-instruments-integral-and-insight-hxmt)
-7. [Lags between energy bands](#7-lags-between-energy-bands)
-8. [Your own data](#8-your-own-data)
+7. [Lag between two energy bands](#7-lag-between-two-energy-bands)
+8. [Injected lags: does the package recover a known delay?](#8-injected-lags-does-the-package-recover-a-known-delay)
+9. [Time-resolved lag (Insight-HXMT)](#9-time-resolved-lag-insight-hxmt)
+10. [Lag–energy spectrum and 2D lag map (Insight-HXMT)](#10-lagenergy-spectrum-and-2d-lag-map-insight-hxmt)
+11. [Your own data](#11-your-own-data)
 
 ---
 
 ## 1. Setup
 
 ```bash
-git clone https://github.com/astrowlad/astrotiming delays
+git clone <repository-url> delays
 cd delays
 pip install -r requirements.txt
 python3 run_delays.py --help
@@ -217,40 +220,133 @@ Result: tau = −0.0002 ± 0.010 s, σ_CCF = 0.019 (−0.002/+0.015) s.
 
 The full commands for these two bursts are in the manual, section "Example data".
 
-## 7. Lags between energy bands
+## 7. Lag between two energy bands
 
-The same data can be used for spectral lags. Here the variability is not computed by
-default: between different bands the CCF width mixes the shapes of two different light
-curves (`--variability` forces it).
-
-One lag between a hard and a soft band (`lag > 0`: band A lags behind band B):
-
-```bash
-python3 run_delays.py --config examples/configs/GRB140508A_GBM.json \
-    --mode simple --band-a 150-1000keV --band-b 10-50keV --seed 1 \
-    --outdir products_v3/examples/GRB140508A_simple
-```
-
-Lag–energy spectrum, each band against the rest of the spectrum (the complement):
+The spectral lag between a hard and a soft band of the same detector. Between different
+bands σ_CCF is not computed by default: the CCF width would mix the shapes of two different
+light curves (`--variability` forces it). The configuration file of section 2 is reused;
+the options on the command line replace or extend it:
 
 ```bash
 python3 run_delays.py --config examples/configs/GRB140508A_GBM.json \
-    --mode energy --bands 10-30 30-70 70-150 150-1000 --jobs 4 --seed 1 \
-    --outdir products_v3/examples/GRB140508A_energy
+    --mode simple --band-a 100-1000keV --band-b 10-50keV \
+    --nbin 60 --res 0.001 --seed 1 --outdir products_v3/examples/GRB140508A_two_bands
 ```
 
-Lag as a function of time, in 10 s slices of the T90:
+```
+  100keV-1MeV vs 10keV-50keV:  tau = -0.0893 +- 0.0229 s   A arrives first (B lags)
+```
+
+Sign convention: `lag > 0` means that band A lags behind band B. Here the lag is negative:
+the hard photons (100–1000 keV) arrive about 90 ms before the soft ones (10–50 keV), the
+usual hard-to-soft evolution of GRB pulses.
+
+![Lag between two bands of GRB 140508A](docs/figures/GRB140508A_two_bands.png)
+
+The fit window is chosen automatically (`--fit auto`, the default for different bands):
+the centre is the mean of the CCF maxima of 50 pilot realizations, the half-width twice
+their spread. Note the resolution: without `--res` the step of the CCF is the window
+duration / 4096, here 0.05 s, too coarse for a lag of 0.09 s.
+
+## 8. Injected lags: does the package recover a known delay?
+
+`tests/inject_delay.py` adds a known delay to every photon of one band of an event file,
+leaving everything else (other bands, GTIs, headers) unchanged:
 
 ```bash
+python3 tests/inject_delay.py \
+    examples/data/GRB140508A_GBM/glg_tte_n10_bn140508128_v00_trim.fit \
+    products_v3/GRB140508A_inj0.2s.fit --band 100-1000keV --delay 0.2
+
 python3 run_delays.py --config examples/configs/GRB140508A_GBM.json \
-    --mode time --band-a 150-1000keV --band-b 10-50keV --tstep 10 --seed 1 \
-    --outdir products_v3/examples/GRB140508A_time
+    --files-a products_v3/GRB140508A_inj0.2s.fit \
+    --mode simple --band-a 100-1000keV --band-b 10-50keV \
+    --nbin 60 --res 0.001 --seed 1 --outdir products_v3/examples/GRB140508A_inj0.2s
 ```
 
-These runs write `lag_vs_energy*.pdf` and `lag_vs_time.pdf` next to the per-analysis
-plots, and the weighted mean of the lags with its χ² in `summary.txt`.
+The measured lag is the intrinsic lag of the burst (−0.089 s, section 7) plus the injected
+one. `examples/run_injection_test.py` repeats this for several delays, runs all the
+analyses in parallel (about two minutes) and compares recovered and injected delays:
 
-## 8. Your own data
+```bash
+python3 examples/run_injection_test.py            # delays 0.05 0.1 0.2 0.5 s
+```
+
+```
+                       measured lag [s]    recovered [s]  injected [s]  diff/err
+original           -0.0893 +- 0.0229
+injected 0.05 s    -0.0385 +- 0.0230          +0.0508        0.0500     +0.03
+injected 0.1 s     +0.0107 +- 0.0224          +0.0999        0.1000     -0.00
+injected 0.2 s     +0.1110 +- 0.0226          +0.2003        0.2000     +0.01
+injected 0.5 s     +0.4125 +- 0.0215          +0.5018        0.5000     +0.08
+```
+
+![Recovered vs injected delay](docs/figures/injection_test.png)
+
+All the injected delays are recovered well within their 1σ error (±0.023 s): the lag
+measurement has no bias over a factor 10 in delay. `--delays`, `--band-a`, `--band-b` and
+`--nsim` change the test; `tests/make_synthetic.py` builds fully synthetic event files with
+known lags, for a persistent source too.
+
+## 9. Time-resolved lag (Insight-HXMT)
+
+`--mode time` cuts the T90 into slices of `--tstep` seconds and measures the lag in each
+one; every slice gets its own padding of `pad-factor × tstep` on both sides. GRB 210112A
+(Insight-HXMT/HE) in three 6 s slices, 100–250 keV against 20–50 keV:
+
+```bash
+python3 run_delays.py --config examples/configs/GRB210112A_HXMT.json \
+    --mode time --band-a 100-250keV --band-b 20-50keV --tstep 6 \
+    --nbin 250 --res 0.001 --jobs 3 --seed 1 --outdir products_v3/examples/GRB210112A_time
+```
+
+```
+  w000 [147,153] 100keV-250keV vs 20keV-50keV: tau =  0.0221 +- 0.0403 s
+  w001 [153,159] 100keV-250keV vs 20keV-50keV: tau = -0.0012 +- 0.0454 s
+  w002 [159,165] 100keV-250keV vs 20keV-50keV: tau =  0.0076 +- 0.0375 s
+  100keV-250keV vs 20keV-50keV:  tau = 0.0101 +- 0.0235 s   (weighted mean of 3 windows, chi2/dof = 0.2/2)
+```
+
+![Lag vs time, GRB 210112A](docs/figures/GRB210112A_lag_vs_time.png)
+
+The top panel shows the light curves of the two bands with the slices, the bottom panel the
+lag of each slice. `summary.txt` gives the weighted mean (1/σ²) with its χ²: a χ²/dof well
+above 1 would mean that the lag changes during the burst. Here the burst is a broad hump
+only about 20% above the high HE background, and all the lags are compatible with zero.
+`--jobs 3` runs the three slices in parallel.
+
+## 10. Lag–energy spectrum and 2D lag map (Insight-HXMT)
+
+`--mode energy` measures the lag of each band in `--bands` against a reference, by default
+the complement (all the photons of `--ref-range` outside that band); `--mode energy-time`
+does it in every time slice and draws the 2D map lag(E, t):
+
+```bash
+python3 run_delays.py --config examples/configs/GRB210112A_HXMT.json \
+    --mode energy-time --bands 20-50 50-100 100-250 --ref-range 20-250keV --tstep 6 \
+    --nbin 250 --res 0.001 --jobs 8 --seed 1 --outdir products_v3/examples/GRB210112A_map
+```
+
+Nine analyses (3 bands × 3 slices) run in parallel in less than a minute. Weighted means
+over the three slices:
+
+```
+  20keV-50keV   vs complement:  tau = -0.0030 +- 0.0161 s   chi2/dof = 0.1/2
+  50keV-100keV  vs complement:  tau = -0.0185 +- 0.0152 s   chi2/dof = 0.3/2
+  100keV-250keV vs complement:  tau = +0.0352 +- 0.0176 s   chi2/dof = 0.1/2
+```
+
+![2D lag map, GRB 210112A](docs/figures/GRB210112A_lag_map.png)
+
+![Lag vs energy in each slice, GRB 210112A](docs/figures/GRB210112A_lag_vs_energy.png)
+
+The map has time on the x axis, energy on the y axis and the lag as colour (red: the band
+lags behind the reference, blue: it leads). The second figure shows the same numbers as
+lag–energy spectra, one per slice. The outputs are `lag_map_time_energy.pdf`,
+`lag_vs_energy_per_window.pdf`, `lag_vs_time.pdf` and `lags.csv`, one row per band and slice.
+For this burst, dominated by the background, the lags are at the 1–2σ level.
+
+## 11. Your own data
 
 ```bash
 # a GBM burst, T90 read from the catalogue

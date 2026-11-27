@@ -18,6 +18,8 @@ files trimmed in time around the burst (27 MB in total):
   and the results (median Monte Carlo sigma_CCF, standard deviation of the MC lags).
 * `make_examples.py`: rebuilds `data/`, `configs/` and `reference.json` from the library.
 * `run_examples.py`: runs all of them and prints a table against the hand-made analysis.
+* `run_injection_test.py`: injected-lag test on GRB 140508A: known delays (0.05-0.5 s)
+  are added to the 100-1000 keV photons and recovered against 10-50 keV.
 
 Run one example (from the repository root):
 
@@ -41,4 +43,13 @@ python3 examples/run_examples.py --fit learned
 ```
 
 The full commands for the other two bursts are in the manual (section "Example data").
+
+Injected-lag test (about two minutes, analyses in parallel):
+
+```bash
+python3 examples/run_injection_test.py
+```
+
+Lag between two bands, time-resolved lag and 2D lag map: see the tutorial (`TUTORIAL.md`,
+sections 7-10).
 Other choices of the fit window: `--fit ml`, `--fit auto`, `--fit manual` (interactive).

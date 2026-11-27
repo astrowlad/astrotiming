@@ -1,8 +1,4 @@
-# delays v3 (Leone et al., 2025, A&A 701, A50)
-
-This pipeline was entirely developed during the PhD of Wladimiro Leone which is the author of the paper
-"Time domain astrophysics with transient sources. Delay estimate via Cross Correlation Function techniques".
-You can cite this pipeline as Leone et al., 2025, A&A 701, A50.
+# delays v3
 
 Time lags and variability time scales from photon event files of high-energy
 instruments (Fermi/GBM and LAT, INTEGRAL, Insight-HXMT, XMM-Newton, NICER, NuSTAR, ...),
@@ -111,6 +107,9 @@ event files trimmed around the burst (27 MB): GRB 110112A (INTEGRAL/IBAS), GRB 1
 (Fermi/GBM) and GRB 210112A (Insight-HXMT/HE). Each has a JSON configuration with the
 parameters of the hand-made analysis and `reference.json` lists the hand-made choices and
 results. See `examples/README.md` and the manual for the equivalent full commands.
+The [tutorial](TUTORIAL.md) also uses them for a lag between two energy bands, an
+injected-lag test (`examples/run_injection_test.py`), a time-resolved lag and a 2D
+lag map (energy × time) on the HXMT burst.
 
 ```bash
 python3 run_delays.py --config examples/configs/GRB140508A_GBM.json --fit learned --outdir products_v3/examples/GRB140508A

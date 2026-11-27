@@ -827,6 +827,121 @@ python3 examples/run_examples.py --fit learned \
     --only GRB110112A_INTEGRAL GRB140508A_GBM GRB210112A_HXMT
 \end{cmd}
 
+\subsection{Lag between two energy bands}\label{sec:ex-twobands}
+
+The spectral lag between a hard and a soft band of the same detector (GRB 140508A, GBM n10). The JSON
+file of the auto-correlation is reused: options on the command line replace or extend it.
+\begin{cmd}
+python3 run_delays.py --config examples/configs/GRB140508A_GBM.json \
+    --mode simple --band-a 100-1000keV --band-b 10-50keV \
+    --nbin 60 --res 0.001 --seed 1 --outdir products_v3/examples/GRB140508A_two_bands
+\end{cmd}
+Result: $\tau=-0.089\pm0.023$~s, i.e.\ the 100--1000 keV photons arrive about 90~ms before the 10--50 keV
+ones (figure~\ref{fig:ex-twobands}). Without \opt{--res} the CCF step would be the window duration/4096,
+0.05~s here, too coarse for this lag. Between different bands \sccf{} is not computed (section~\ref{sec:variability}).
+
+\begin{figure}[p]
+\centering
+\includegraphics[width=0.62\linewidth]{figures/ex_two_bands.pdf}
+\caption{GRB 140508A (Fermi/GBM n10), 100--1000 keV against 10--50 keV: light curves, CCF, zoom on the fit
+window (\opt{--fit auto}), Monte Carlo lags.}
+\label{fig:ex-twobands}
+\end{figure}
+
+\subsection{Injected lags}\label{sec:ex-injection}
+
+\file{tests/inject_delay.py} adds a known delay to every photon of one band of an event file (other bands,
+GTIs and headers unchanged; times in days, as for IBAS, are handled):
+\begin{cmd}
+python3 tests/inject_delay.py \
+    examples/data/GRB140508A_GBM/glg_tte_n10_bn140508128_v00_trim.fit \
+    products_v3/GRB140508A_inj0.2s.fit --band 100-1000keV --delay 0.2
+python3 run_delays.py --config examples/configs/GRB140508A_GBM.json \
+    --files-a products_v3/GRB140508A_inj0.2s.fit \
+    --mode simple --band-a 100-1000keV --band-b 10-50keV \
+    --nbin 60 --res 0.001 --seed 1 --outdir products_v3/examples/GRB140508A_inj0.2s
+\end{cmd}
+The measured lag is the intrinsic one plus the injected delay. \file{examples/run_injection_test.py} repeats
+the analysis on the original file and on files with 0.05, 0.1, 0.2 and 0.5~s injected (options
+\opt{--delays}, \opt{--band-a}, \opt{--band-b}, \opt{--nsim}), in parallel, and compares recovered
+(measured $-$ intrinsic) and injected delays:
+\begin{cmd}
+python3 examples/run_injection_test.py
+\end{cmd}
+
+\begin{center}
+\small
+\begin{tabular}{rrrr}
+\toprule
+injected [s] & measured lag [s] & recovered [s] & (recovered $-$ injected)/error \\
+\midrule
+0    & $-0.0893\pm0.0229$ & -- & -- \\
+0.05 & $-0.0385\pm0.0230$ & 0.0508 & $+0.03$ \\
+0.1  & $+0.0107\pm0.0224$ & 0.0999 & $-0.00$ \\
+0.2  & $+0.1110\pm0.0226$ & 0.2003 & $+0.01$ \\
+0.5  & $+0.4125\pm0.0215$ & 0.5018 & $+0.08$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.5\linewidth]{figures/ex_injection_test.png}
+\caption{Injected-lag test on GRB 140508A (Fermi/GBM n10): recovered against injected delay of the
+100--1000 keV band, measured against 10--50 keV.}
+\label{fig:ex-injection}
+\end{figure}
+
+All the delays are recovered well within $1\sigma$ (figure~\ref{fig:ex-injection}): no bias over a factor
+ten in delay. The script \file{tests/make_synthetic.py} builds fully synthetic event files with
+known lags (section~\ref{sec:tests}).
+
+\subsection{Time-resolved lag and 2D lag map (Insight-HXMT)}\label{sec:ex-hxmt-resolved}
+
+GRB 210112A (\textit{Insight}-HXMT/HE), T90 cut into three slices of 6~s (each with its own padding of
+$1.5\times6$~s). Lag of 100--250 keV against 20--50 keV in each slice:
+\begin{cmd}
+python3 run_delays.py --config examples/configs/GRB210112A_HXMT.json \
+    --mode time --band-a 100-250keV --band-b 20-50keV --tstep 6 \
+    --nbin 250 --res 0.001 --jobs 3 --seed 1 --outdir products_v3/examples/GRB210112A_time
+\end{cmd}
+Lags per slice: $0.022\pm0.040$, $-0.001\pm0.045$ and $0.008\pm0.038$~s; weighted mean $0.010\pm0.024$~s with
+$\chi^2/\mathrm{dof}=0.2/2$ (figure~\ref{fig:ex-hxmt-time}).
+
+Lag of three bands against their complement within 20--250 keV, in the same slices, with the 2D map:
+\begin{cmd}
+python3 run_delays.py --config examples/configs/GRB210112A_HXMT.json \
+    --mode energy-time --bands 20-50 50-100 100-250 --ref-range 20-250keV --tstep 6 \
+    --nbin 250 --res 0.001 --jobs 8 --seed 1 --outdir products_v3/examples/GRB210112A_map
+\end{cmd}
+Weighted means over the slices: $-0.003\pm0.016$~s (20--50 keV), $-0.019\pm0.015$~s (50--100 keV) and
+$+0.035\pm0.018$~s (100--250 keV), all with $\chi^2/\mathrm{dof}\le0.3/2$
+(figures~\ref{fig:ex-hxmt-map} and \ref{fig:ex-hxmt-energy}). The burst is a broad pulse only about 20\% above the
+HE background, so the lags are at the 1--2$\sigma$ level.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.8\linewidth]{figures/ex_hxmt_lag_vs_time.pdf}
+\caption{GRB 210112A (\textit{Insight}-HXMT/HE), 100--250 keV against 20--50 keV in 6~s slices. Top: light
+curves of the two bands; bottom: lag per slice.}
+\label{fig:ex-hxmt-time}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.8\linewidth]{figures/ex_hxmt_lag_map.pdf}
+\caption{GRB 210112A: 2D lag map, lag of each band against its complement (20--250 keV) in each slice.
+Red: the band lags behind the reference; blue: it leads.}
+\label{fig:ex-hxmt-map}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.8\linewidth]{figures/ex_hxmt_lag_vs_energy.pdf}
+\caption{GRB 210112A: lag--energy spectrum in each 6~s slice (same analyses as figure~\ref{fig:ex-hxmt-map}).}
+\label{fig:ex-hxmt-energy}
+\end{figure}
+
 \section{Command-line reference}
 
 All options are optional except \opt{--files-a}. Defaults are in brackets.
@@ -1151,7 +1266,7 @@ warning that a region is ignored & that file has no position columns and is used
         light curves read from tabulated \file{.dat} files.
 \end{itemize}
 
-\subsection{Tests}
+\subsection{Tests}\label{sec:tests}
 
 \begin{cmd}
 python tests/test_equivalence.py            # light curves, CCF sign, simulation
