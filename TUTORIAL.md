@@ -230,23 +230,28 @@ the options on the command line replace or extend it:
 ```bash
 python3 run_delays.py --config examples/configs/GRB140508A_GBM.json \
     --mode simple --band-a 100-1000keV --band-b 10-50keV \
-    --nbin 60 --res 0.001 --seed 1 --outdir products_v3/examples/GRB140508A_two_bands
+    --nbin 60 --res 0.001 --fit manual --center-fit -0.075 --fit-width 0.2 \
+    --seed 1 --outdir products_v3/examples/GRB140508A_two_bands
 ```
 
 ```
-  100keV-1MeV vs 10keV-50keV:  tau = -0.0893 +- 0.0229 s   A arrives first (B lags)
+  100keV-1MeV vs 10keV-50keV:  tau = -0.1025 +- 0.0139 s   A arrives first (B lags)
 ```
 
 Sign convention: `lag > 0` means that band A lags behind band B. Here the lag is negative:
-the hard photons (100–1000 keV) arrive about 90 ms before the soft ones (10–50 keV), the
+the hard photons (100–1000 keV) arrive about 100 ms before the soft ones (10–50 keV), the
 usual hard-to-soft evolution of GRB pulses.
 
 ![Lag between two bands of GRB 140508A](docs/figures/GRB140508A_two_bands.png)
 
-The fit window is chosen automatically (`--fit auto`, the default for different bands):
-the centre is the mean of the CCF maxima of 50 pilot realizations, the half-width twice
-their spread. Note the resolution: without `--res` the step of the CCF is the window
-duration / 4096, here 0.05 s, too coarse for a lag of 0.09 s.
+The fit window is set by hand: centre −0.075 s, half-width 0.2 s, so that the Gaussian
+covers the whole top of the CCF peak (third panel). In a terminal `--fit manual` first shows
+the light curves and the CCF and proposes these values (Enter accepts them). Without
+`--fit` the window is chosen automatically (`--fit auto`, the default for different bands:
+centre = mean of the CCF maxima of 50 pilot realizations, half-width = twice their spread);
+here it is narrower (0.055 s) and gives −0.089 ± 0.023 s, consistent but with a larger
+error. Note also the resolution: without `--res` the step of the CCF is the window
+duration / 4096, here 0.05 s, too coarse for a lag of 0.1 s.
 
 ## 8. Injected lags: does the package recover a known delay?
 
@@ -264,8 +269,9 @@ python3 run_delays.py --config examples/configs/GRB140508A_GBM.json \
     --nbin 60 --res 0.001 --seed 1 --outdir products_v3/examples/GRB140508A_inj0.2s
 ```
 
-The measured lag is the intrinsic lag of the burst (−0.089 s, section 7) plus the injected
-one. `examples/run_injection_test.py` repeats this for several delays, runs all the
+The measured lag is the intrinsic lag of the burst plus the injected one. Since the
+injected delay moves the CCF peak, the test uses the automatic fit window (`--fit auto`),
+which follows the peak: the intrinsic lag is then −0.089 ± 0.023 s (section 7). `examples/run_injection_test.py` repeats this for several delays, runs all the
 analyses in parallel (about two minutes) and compares recovered and injected delays:
 
 ```bash
