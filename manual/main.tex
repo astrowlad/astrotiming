@@ -834,17 +834,22 @@ file of the auto-correlation is reused: options on the command line replace or e
 \begin{cmd}
 python3 run_delays.py --config examples/configs/GRB140508A_GBM.json \
     --mode simple --band-a 100-1000keV --band-b 10-50keV \
-    --nbin 60 --res 0.001 --seed 1 --outdir products_v3/examples/GRB140508A_two_bands
+    --nbin 60 --res 0.001 --fit manual --center-fit -0.075 --fit-width 0.2 \
+    --seed 1 --outdir products_v3/examples/GRB140508A_two_bands
 \end{cmd}
-Result: $\tau=-0.089\pm0.023$~s, i.e.\ the 100--1000 keV photons arrive about 90~ms before the 10--50 keV
-ones (figure~\ref{fig:ex-twobands}). Without \opt{--res} the CCF step would be the window duration/4096,
-0.05~s here, too coarse for this lag. Between different bands \sccf{} is not computed (section~\ref{sec:variability}).
+Result: $\tau=-0.103\pm0.014$~s, i.e.\ the 100--1000 keV photons arrive about 100~ms before the 10--50 keV
+ones (figure~\ref{fig:ex-twobands}). The fit window is set by hand (centre $-0.075$~s, half-width 0.2~s) so
+that the Gaussian covers the whole top of the CCF peak; in a terminal the light curves and the CCF are
+shown first and Enter accepts these values. The automatic window (\opt{--fit auto}, the default for
+different bands) is narrower here (0.055~s) and gives $-0.089\pm0.023$~s, consistent but with a larger
+error. Without \opt{--res} the CCF step would be the window duration/4096, 0.05~s here, too coarse for this
+lag. Between different bands \sccf{} is not computed (section~\ref{sec:variability}).
 
 \begin{figure}[p]
 \centering
 \includegraphics[width=0.62\linewidth]{figures/ex_two_bands.pdf}
 \caption{GRB 140508A (Fermi/GBM n10), 100--1000 keV against 10--50 keV: light curves, CCF, zoom on the fit
-window (\opt{--fit auto}), Monte Carlo lags.}
+window (manual: centre $-0.075$~s, half-width 0.2~s), Monte Carlo lags.}
 \label{fig:ex-twobands}
 \end{figure}
 
@@ -861,7 +866,9 @@ python3 run_delays.py --config examples/configs/GRB140508A_GBM.json \
     --mode simple --band-a 100-1000keV --band-b 10-50keV \
     --nbin 60 --res 0.001 --seed 1 --outdir products_v3/examples/GRB140508A_inj0.2s
 \end{cmd}
-The measured lag is the intrinsic one plus the injected delay. \file{examples/run_injection_test.py} repeats
+The measured lag is the intrinsic one plus the injected delay. Since the injected delay moves the CCF
+peak, the test uses the automatic fit window, which follows the peak (intrinsic lag $-0.089\pm0.023$~s with
+this window). \file{examples/run_injection_test.py} repeats
 the analysis on the original file and on files with 0.05, 0.1, 0.2 and 0.5~s injected (options
 \opt{--delays}, \opt{--band-a}, \opt{--band-b}, \opt{--nsim}), in parallel, and compares recovered
 (measured $-$ intrinsic) and injected delays:
