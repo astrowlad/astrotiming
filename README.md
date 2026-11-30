@@ -1,4 +1,19 @@
 # delays v3
+The pipeline was developed during my first author work "Time domain astrophysics with transient sources. 
+Delay estimate via Cross Correlation Function techniques". If you are using this pipeline for
+scientific purposes please cite my work as:
+@article{Leone_2025,
+   title={Time domain astrophysics with transient sources: Delay estimate via Cross Correlation Function techniques},
+   volume={701},
+   ISSN={1432-0746},
+   url={http://dx.doi.org/10.1051/0004-6361/202453054},
+   DOI={10.1051/0004-6361/202453054},
+   journal={Astronomy &amp; Astrophysics},
+   publisher={EDP Sciences},
+   author={Leone, W. and Burderi, L. and di Salvo, T. and Anitra, A. and Sanna, A. and Riggio, 
+   A. and Iaria, R. and Fiore, F. and Longo, F. and Ďuríšková, M. and Tsvetkova, A. and Maraventano, C. and Miceli, C.},
+   year={2025},
+   month=Sept, pages={A50} }
 
 Time lags and variability time scales from photon event files of high-energy
 instruments (Fermi/GBM and LAT, INTEGRAL, Insight-HXMT, XMM-Newton, NICER, NuSTAR, ...),
