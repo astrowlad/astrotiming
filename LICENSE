@@ -20,4 +20,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-If you are using this pipeline for scientific purposes please cite my work as: @article{Leone_2025, title={Time domain astrophysics with transient sources: Delay estimate via Cross Correlation Function techniques}, volume={701}, ISSN={1432-0746}, url={http://dx.doi.org/10.1051/0004-6361/202453054}, DOI={10.1051/0004-6361/202453054}, journal={Astronomy & Astrophysics}, publisher={EDP Sciences}, author={Leone, W. and Burderi, L. and di Salvo, T. and Anitra, A. and Sanna, A. and Riggio, A. and Iaria, R. and Fiore, F. and Longo, F. and Ďuríšková, M. and Tsvetkova, A. and Maraventano, C. and Miceli, C.}, year={2025}, month=Sept, pages={A50} }
+If you are using this pipeline for scientific purposes please cite my work as: @article{Leone_2025, 
+title={Time domain astrophysics with transient sources: Delay estimate via Cross Correlation Function techniques}, 
+volume={701}, ISSN={1432-0746}, url={http://dx.doi.org/10.1051/0004-6361/202453054}, DOI={10.1051/0004-6361/202453054}, 
+journal={Astronomy & Astrophysics}, publisher={EDP Sciences}, author={Leone, W. and Burderi, L. and di Salvo, T. 
+and Anitra, A. and Sanna, A. and Riggio, A. and Iaria, R. and Fiore, F. and Longo, F. and Ďuríšková, M. and Tsvetkova, A. 
+and Maraventano, C. and Miceli, C.}, year={2025}, month=Sept, pages={A50} }
