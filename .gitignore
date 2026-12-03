@@ -1,0 +1,20 @@
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+# analysis products
+products_v3/
+# LaTeX build files
+manual/*.aux
+manual/*.log
+manual/*.toc
+manual/*.out
+manual/*.listing
+manual/*.synctex.gz
+manual/*.fls
+manual/*.fdb_latexmk
+# ml_train: only the feature table is versioned (needed to retrain)
+ml_train/data/*
+!ml_train/data/dataset.csv
+ml_train/model.json
+.pytest_cache/
+GRB_data/
