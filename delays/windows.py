@@ -14,6 +14,9 @@ Persistent sources (GTI)
     [Tstart, Tstop] and split into Tstep-long pieces). The curve is built ONLY
     inside the window, without padding, unless `gti_bkg=True`: in that case
     f*T of simulated background is added before and after.
+    With use_gti=False (--no-gti) a single window spans the whole observation
+    (or [Tstart, Tstop], or Tstep pieces of it) and the gaps between GTIs inside
+    it are filled with simulated background at the mean rate of the data.
 """
 
 from dataclasses import dataclass
@@ -29,7 +32,7 @@ class Window:
     core_stop: float
     start: float          # curve start (core - padding)
     stop: float           # curve end (core + padding)
-    pad_mode: str         # "data" | "bkg" | "none"
+    pad_mode: str         # "data" | "bkg" | "holes" | "none"
     index: int = 0
 
     @property
@@ -48,6 +51,9 @@ class Window:
         """Window intervals to be filled with simulated background."""
         if self.pad_mode == "none":
             return np.zeros((0, 2))
+        if self.pad_mode == "holes":
+            # one window over several GTIs (--no-gti): only the gaps inside it are filled
+            return complement_gti(data_gti, self.start, self.stop)
         if self.pad_mode == "bkg":
             out = []
             if self.start < self.core_start:
@@ -102,7 +108,8 @@ def persistent_windows(gti, tstart=None, tstop=None, tstep=None, min_length=0.0,
             continue
         for a, b in _split(s, e, tstep, min_frac):
             p = pad_factor * (b - a) if gti_bkg else 0.0
-            ws.append(Window(a, b, a - p, b + p, "bkg" if gti_bkg else "none", len(ws)))
+            mode = "bkg" if gti_bkg else ("none" if use_gti else "holes")
+            ws.append(Window(a, b, a - p, b + p, mode, len(ws)))
     if not ws:
         raise ValueError("No valid window: GTIs too short or outside "
                          "[Tstart, Tstop]. Check --tstep / --min-gti")

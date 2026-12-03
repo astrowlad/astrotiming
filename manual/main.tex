@@ -144,7 +144,8 @@ Single lag & between two fixed energy bands \\
 Lag--energy & each band against a reference band \\
 Lag--time & in \opt{--tstep} slices or in Good Time Intervals \\
 Lag$(E,t)$ & both at once, with a 2D map \\
-Variability & \sccf{} for every analysis, auto-correlation and two-detector delays
+Variability & \sccf{} for every analysis, auto-correlation and two-detector delays \\
+Trigger & burst detection and burst window at any $k\sigma$ (\file{run_trigger.py})
 \end{tabularx}
 \end{tcolorbox}
 
@@ -195,7 +196,7 @@ python run_delays.py \
 \end{cmd}
 
 The terminal prints the lag with its error, the variability \sccf{} and who arrives first; results and
-plots go to \file{products_v3/<file>_<mode>/} (section~\ref{sec:outputs}).
+plots go to \file{products_v3/<data folder>/<object>/<mode>_<bands>/} (section~\ref{sec:outputs}).
 
 \subsection{Package layout}
 
@@ -205,6 +206,7 @@ plots go to \file{products_v3/<file>_<mode>/} (section~\ref{sec:outputs}).
 File & Content \\
 \midrule
 \file{run_delays.py} & command-line interface \\
+\file{run_trigger.py} & burst trigger and burst window (section~\ref{sec:trigger}) \\
 \file{delays/io.py} & universal FITS reader, energy calibration, bands, $t_0$, regions \\
 \file{delays/gti.py} & GTI operations (merge, intersect, complement) \\
 \file{delays/windows.py} & time windows for transient and persistent sources \\
@@ -214,6 +216,7 @@ File & Content \\
 \file{delays/core.py} & one analysis: curves, CCF, Monte Carlo, summary \\
 \file{delays/pipeline.py} & modes, windows $\times$ bands, outputs \\
 \file{delays/plotting.py} & diagnostic and summary plots \\
+\file{delays/trigger.py} & Poisson intervals, background, trigger, burst windows \\
 \file{tests/} & equivalence tests and synthetic event files with known lags \\
 \bottomrule
 \end{tabularx}
@@ -507,7 +510,7 @@ eROSITA & \file{PI} (eV) & \\
 Suzaku XIS & \file{PI} $\times$ 3.65 eV & \\
 Chandra & \file{energy} (eV) & \\
 INTEGRAL IBAS & \file{Energy} (keV) & time column \file{BARYTIME_1} \\
-HERMES & \file{ENERGY} (keV) & \\
+HERMES & \file{ENERGY} (keV) & recognised from \file{SOFTVER}/\file{PL_ID} (the header says NuSTAR/FPMA); gaps from lost packets removed from the GTIs \\
 any other & \file{ENERGY}, or \file{PI}/\file{PHA} + \file{EBOUNDS} & otherwise \opt{--pi-gain}, \opt{--pi-offset} or \opt{--energy-column} \\
 \bottomrule
 \end{tabularx}
@@ -554,6 +557,17 @@ value to force it. With \opt{--t0-file} the trigger is read from another file, f
         warning.
   \item \opt{--min-dt} drops events closer than the given interval to the previous one (a dead-time-like
         filter).
+  \item \opt{--gap-gti S} removes from the GTIs the intervals between consecutive events longer than $S$
+        seconds, i.e.\ telemetry packets lost inside the nominal GTIs. On by default for HERMES ($S=0.5$~s),
+        off for the other instruments (\opt{--gap-gti 0} turns it off). For a transient the removed intervals
+        are then filled with simulated background, like any part of the window without data; for a
+        persistent source they split the windows.
+  \item HERMES files written by the HERMES pipeline carry \file{TELESCOP = 'NuSTAR'} and
+        \file{INSTRUME = 'FPMA'} (template of the barycentring tools): they are recognised from
+        \file{SOFTVER} (\file{hermesdas}), \file{PL_ID} (\file{FM1}, \ldots) or the \file{QUADID}/\file{TIMEMARK}
+        columns, and labelled HERMES FM$n$ with the data mode (X or S). Energies come from the \file{ENERGY}
+        column. Events of one interaction recorded in several channels share the same time: \opt{--min-dt 1e-6}
+        keeps only the first.
 \end{itemize}
 
 % =============================================================================
@@ -698,8 +712,13 @@ sides (\opt{transient}, default), or strictly inside the GTIs (\opt{persistent})
   \item \opt{--gti-bkg} adds $fT$ of simulated background before and after each window, at the mean rate of
         that window. Real photons are then taken only from the core, even where the padding falls on a
         neighbouring slice.
-  \item \opt{--no-gti} ignores the GTIs and uses $[$\opt{--tstart}, \opt{--tstop}$]$ (or the whole file) as
-        one interval.
+  \item \opt{--no-gti} analyses the whole observation at once: one window from the start of the first GTI
+        to the end of the last one (or $[$\opt{--tstart}, \opt{--tstop}$]$, or \opt{--tstep} pieces of it).
+        The gaps between GTIs inside the window (including those found by \opt{--gap-gti}) are filled with
+        simulated background at the mean rate of the data, measured on the exposed time only, so the
+        light curve is continuous. Long gaps make a large part of the curve simulated: exclude them with
+        \opt{--tstart}/\opt{--tstop} when they are at the edges. Set \opt{--res} and \opt{--max-lag} for the time
+        scales of interest (by default \opt{res} = window/4096 and \opt{max-lag} = window length).
 \end{itemize}
 
 \subsection{Several windows: weighted mean}
@@ -949,6 +968,261 @@ Red: the band lags behind the reference; blue: it leads.}
 \label{fig:ex-hxmt-energy}
 \end{figure}
 
+% =============================================================================
+\clearpage
+\section{Burst trigger and burst window}
+\label{sec:trigger}
+
+\file{run_trigger.py} answers a question that comes before any lag: \emph{is there a transient in this
+event file, and when?} It uses the adaptive light curves of $N$ photons per bin and their exact Poisson
+confidence intervals (Leone et al.\ 2025, A\&A, arXiv:2506.04014, sect.~2.2 and appendices A--C), compares
+every rate point with the background, histograms the significant points in time and returns the burst
+window(s) and the T90. The algorithm is in \file{delays/trigger.py}; files, bands and $t_0$ are read exactly as by
+\file{run_delays.py} (section~\ref{sec:examples} and the input-data section), so every supported
+instrument works.
+
+\begin{cmd}
+python3 run_trigger.py --files glg_tte_n3_bn080916009_v01.fit --band 10-900keV --sigma 3
+\end{cmd}
+
+\subsection{Rate points and their confidence interval}
+
+The photons are grouped in consecutive bins of $N$; bin $i$ spans $[t_{iN},\,t_{(i+1)N})$, so it contains
+$N$ photons and its duration $\Delta t_i$ is the waiting time of $N$ arrivals. The rate is the mode of the
+distribution, $r_i = N/\Delta t_i$, placed at the barycentre of the photon times. Given $N$ and
+$\Delta t$, the rate is distributed as
+\begin{equation}
+Q_{N,\Delta t}(r) = \Delta t\,\frac{(r\Delta t)^N e^{-r\Delta t}}{N!},
+\end{equation}
+which for this bin definition is exactly the likelihood of a Poisson process. The interval at $k\sigma$ is
+the equal-density interval $[r_{\min}, r_{\max}]$ with
+\begin{equation}
+Q_{N,\Delta t}(r_{\min}) = Q_{N,\Delta t}(r_{\max}), \qquad
+\int_{r_{\min}}^{r_{\max}} Q_{N,\Delta t}(r)\,dr = \mathrm{CL} = \operatorname{erf}\!\left(k/\sqrt{2}\right),
+\end{equation}
+written in relative form as $[\epsilon^-(N,k)\,r_i,\ \epsilon^+(N,k)\,r_i]$. The package solves these two
+conditions exactly for any $N$ and any real $k$ (the integral is a regularized incomplete gamma function,
+the equal-density condition is solved with the Lambert $W$ function), so there is no table and no upper
+limit on $N$ or $k$. Some values:
+
+\begin{center}
+\small
+\begin{tabular}{@{}rcccccc@{}}
+\toprule
+ & \multicolumn{2}{c}{$1\sigma$} & \multicolumn{2}{c}{$3\sigma$} & \multicolumn{2}{c}{$5\sigma$} \\
+$N$ & $\epsilon^-$ & $\epsilon^+$ & $\epsilon^-$ & $\epsilon^+$ & $\epsilon^-$ & $\epsilon^+$ \\
+\midrule
+1    & 0.268 & 2.501 & 0.0024 & 8.127 & $5\times10^{-7}$ & 17.28 \\
+10   & 0.714 & 1.354 & 0.321  & 2.283 & 0.116 & 3.531 \\
+100  & 0.903 & 1.103 & 0.729  & 1.331 & 0.579 & 1.587 \\
+1000 & 0.969 & 1.032 & 0.908  & 1.098 & 0.850 & 1.167 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\opt{--table-dir DIR} replaces the exact values, for $N\le100$ and integer $k$, with precomputed tables
+\file{gmin_gmax(Ksigma).txt} (columns $N$, $\epsilon^-$, $\epsilon^+$). \opt{--dt-def paper} uses instead
+$\Delta t_i = t_{iN+N-1}-t_{iN}$ (eq.~6 of the paper): $N$ photons but only $N-1$ waiting times, so the
+rate is biased high by $N/(N-1)$ and the bins do not tile the time axis.
+
+\begin{warn}[Precomputed tables]
+At $4\sigma$ and $5\sigma$ the nominal CL is $0.99994$ and $0.9999994$: a numerical solver with a
+tolerance of $10^{-3}$ on the CL returns intervals that are in fact about $3.2\sigma$. Check any table
+against the exact values (\file{tests/test_trigger.py} checks equal density and CL to $10^{-9}$) before
+using it with \opt{--table-dir}.
+\end{warn}
+
+\subsection{Background}
+
+The background is a polynomial in time fitted by Poisson maximum likelihood to the counts in fine bins
+(\opt{--bkg-bin}, 1~s), only inside the GTIs. The degree is the one with the lowest BIC between 0 and 4,
+or \opt{--bkg-deg}. The source is excluded in two ways:
+\begin{enumerate}
+  \item \textbf{first guess}: bins more than $3\sigma$ above the fit (at least two adjacent) are masked,
+        dilated by 3 bins, and the fit is repeated until the mask is stable;
+  \item \textbf{refinement}: once the burst windows are found (below), they are masked with a margin of
+        \opt{--bkg-pad} ($0.25$) times their duration plus one histogram bin, the background is refitted
+        and the whole trigger is repeated, up to \opt{--n-iter} times or until the windows do not change.
+\end{enumerate}
+With \opt{--bkg-intervals "-25:-5,150:300"} the fit uses only those intervals and is not refined.
+
+\subsection{Trigger on each rate point}
+
+Bin $i$ is a \textbf{significant excess} at $k\sigma$ when the lower end of its interval is above the
+background averaged over the same bin,
+\begin{equation}
+\epsilon^-(N,k)\, r_i \;>\; \bar B_i = \frac{1}{\Delta t_i}\int_{t_{iN}}^{t_{(i+1)N}} B(t)\,dt ,
+\end{equation}
+i.e.\ the background rate is outside the $k\sigma$ interval of the measured rate. Points with
+$\epsilon^+ r_i < \bar B_i$ (deficits) are flagged in the output but not used. If only background is
+present, $\Delta t_i$ follows a Gamma distribution of shape $N$ and the probability of a false excess is
+exact:
+\begin{equation}
+p_{\mathrm{FA}} = P\!\left(\Delta t_i < N\epsilon^-/\bar B\right) = P\!\left(N,\, N\epsilon^-(N,k)\right),
+\end{equation}
+with $P$ the regularized lower incomplete gamma function. It is about $1.5\times10^{-3}$ at $3\sigma$ and
+$3\times10^{-7}$ at $5\sigma$, nearly independent of $N$. On simulated Poisson background the observed
+fraction of excesses agrees with $p_{\mathrm{FA}}$ (\file{tests/test_trigger.py}).
+
+\subsection{Histogram of significant points and burst window}
+
+A single significant point is not a burst: at $3\sigma$ one point in about 700 is a false excess. The
+times of the significant points are therefore histogrammed with bins of \opt{--hist-bin} seconds
+(default: 10 times the median $\Delta t_i$, i.e.\ about 10 rate points per histogram bin on the
+background). In a histogram bin with $n_j$ rate points the number of false excesses follows a binomial
+distribution of parameters $n_j$ and $p_{\mathrm{FA}}$; the bin is \emph{on} when its count $m_j$ satisfies
+\begin{equation}
+P\!\left(X \ge m_j \mid n_j, p_{\mathrm{FA}}\right) \le \frac{\mathrm{FAR}}{n_{\mathrm{bins}}},
+\end{equation}
+with $\mathrm{FAR}=$ \opt{--far} $=10^{-3}$ the global false-alarm probability over all the $n_{\mathrm{bins}}$ histogram bins.
+On bins separated by less than \opt{--merge-gap} (default 3 histogram bins) are merged; each group is a
+window, from the start of its first significant rate bin to the end of the last one. For each window the
+number of significant points and the excess photons, $\sum (N - \bar B_i\Delta t_i)$ over all its rate
+bins, are reported, together with the global window from the first start to the last stop.
+
+\begin{note}[Real background]
+The real background is never exactly a polynomial: outside the windows the observed fraction of
+excesses is typically 3--10 times $p_{\mathrm{FA}}$ on GBM and HXMT data. With \opt{--fa-mode robust}
+(default) the histogram threshold uses the larger of $p_{\mathrm{FA}}$ and the fraction observed outside
+the windows of the previous iteration; \opt{--fa-mode theory} uses $p_{\mathrm{FA}}$ only. Both values are
+printed at the end of the run.
+\end{note}
+
+\subsection{Optimal number of photons per bin}
+
+A small $N$ resolves fast pulses but has wide intervals ($\epsilon^-$ far below 1): only very bright points
+are significant. A large $N$ detects faint emission but smooths the light curve. For each $N$ of
+\opt{--N-grid} (3 to 1000) the trigger is run with the first-guess background and the excess photons in the
+significant points, $S(N)=\sum_{\mathrm{sig}}(N-\bar B_i\Delta t_i)$, are computed. $S$ grows with $N$ and
+then flattens when the whole burst is detected; the recommended $N$ is the smallest one with
+$S(N)\ge$ \opt{--nopt-frac} $\times \max S$ (0.9). The scan is printed (with the best and median bin
+duration, $\epsilon^-$ and $p_{\mathrm{FA}}$ for each $N$) and, in a terminal, the program asks to accept the
+recommended value (Enter) or to type another $N$. \opt{--N} imposes $N$, \opt{--yes} accepts the
+recommendation without asking.
+
+\subsection{T90 from the trigger}\label{sec:trigger-t90}
+
+Once the burst is found, its T90 is measured from the background-subtracted cumulative counts
+\begin{equation}
+C(t) = n(<t) - \int_{a}^{t} B(t')\,dt', \qquad a \le t \le b ,
+\end{equation}
+where $n(<t)$ is the number of photons after $a$ and before $t$ and $[a,b]$ is the global trigger window
+(from the first start to the last stop) widened by \opt{--t90-margin} (0.5) times its duration on each side,
+within the data. With $C_{\mathrm{tot}}=C(b)$, $T_{90,\mathrm{start}}$ and $T_{90,\mathrm{stop}}$ are the first
+times at which $C$ reaches 5\% and 95\% of $C_{\mathrm{tot}}$ (\opt{--t90-frac 0.5} gives T50, from 25\% to 75\%).
+The errors are the standard deviations over 200 bootstrap resamplings of the photons in $[a,b]$; they
+include the Poisson fluctuations, not the uncertainty of the background model.
+
+On single GBM NaI detectors, 50--300 keV, the values are close to the Fermi/GBM catalogue (which uses
+several detectors and its own background):
+
+\begin{center}
+\small
+\begin{tabular}{@{}lcc@{}}
+\toprule
+GRB (detector) & trigger: T90 $[T_\mathrm{start}, T_\mathrm{stop}]$ (s) & catalogue (s) \\
+\midrule
+080916C (n3) & $63.3\pm1.0$ \ $[1.41, 64.69]$ & $62.98\pm0.81$ \ $[1.28, 64.26]$ \\
+140508A (n10) & $39.6\pm0.8$ \ $[2.83, 42.39]$ & $44.29\pm0.23$ \ $[2.82, 47.10]$ \\
+140110A (n6) & $7.4\pm0.5$ \ $[-0.19, 7.17]$ & $9.47\pm1.62$ \ $[-0.26, 9.22]$ \\
+160509A (n3) & $354\pm5$ \ $[9.24, 363.30]$ & $369.67\pm0.81$ \ $[8.19, 377.86]$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{warn}[Faint tails]
+Emission below the trigger threshold that lasts beyond the integration interval $[a,b]$ is not counted,
+and the end of a slowly decaying tail may also leak into the background fit: $T_{90,\mathrm{stop}}$ then
+comes out early. For a simulated FRED pulse with a 10~s decay ($T_{95}=36.8$~s) the trigger gives
+$32.8\pm0.5$~s; the start is unbiased ($6.39$ against $6.53$~s). Larger margins do not help on real data,
+where the background is not polynomial over long intervals. For such bursts check $C(t)$, or give
+\opt{--bkg-intervals} far from the burst.
+\end{warn}
+
+\subsection{Options}
+
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{@{}P{4.4cm}L@{}}
+\toprule
+Option & Meaning [default] \\
+\midrule
+\opt{--files F [F ...]} & event file(s), merged as in \file{run_delays.py} \\
+\opt{--band 10-900keV} & energy band [all energies] \\
+\opt{--t0} & \opt{auto} (\file{TRIGTIME}, else start of the first GTI), \opt{trigger}, \opt{tstart}, MET or UTC [auto] \\
+\opt{--tmin}, \opt{--tmax} & keep only events in this interval (s from $t_0$) \\
+\opt{--sigma k} & significance level, any real $k>0$ [3] \\
+\opt{--N} & photons per bin [recommended by the scan] \\
+\opt{--N-grid}, \opt{--nopt-frac} & $N$ values of the scan; fraction of $\max S$ [3,\ldots,1000; 0.9] \\
+\opt{--yes} & accept the recommended $N$ without asking \\
+\opt{--dt-def} & \opt{contiguous} or \opt{paper} [contiguous] \\
+\opt{--bkg-intervals} & background intervals, \opt{"a:b,c:d"} (s) [automatic] \\
+\opt{--bkg-deg}, \opt{--bkg-bin}, \opt{--bkg-pad} & polynomial degree [BIC 0--4]; fine bin [1 s]; window margin [0.25] \\
+\opt{--hist-bin}, \opt{--far}, \opt{--merge-gap} & histogram bin [10 median $\Delta t$]; global false-alarm probability [$10^{-3}$]; merging gap [3 histogram bins] \\
+\opt{--fa-mode} & \opt{robust} or \opt{theory} [robust] \\
+\opt{--n-iter} & maximum number of background/window iterations [6] \\
+\opt{--t90-frac}, \opt{--t90-margin} & fluence fraction (0.9 = T90) [0.9]; widening of the integration interval [0.5] \\
+\opt{--table-dir} & use precomputed $\epsilon^\pm$ tables (N $\le$ 100) \\
+\opt{--energy-column}, \opt{--min-dt}, \opt{--gap-gti} & as in \file{run_delays.py} \\
+\opt{--outdir}, \opt{--plot-format}, \opt{--show} & output folder [\file{products_v3/trigger}]; plot format [png]; open the plot \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Outputs}
+
+In \opt{--outdir}, with \file{<tag>} $=$ \file{<file>_N<N>_<k>sigma}:
+\begin{itemize}
+  \item \file{<tag>.png}: light curve with the $k\sigma$ band, background and significant points; zoom on
+        the windows; histogram of the significant points with the threshold; optimal-$N$ scan
+        (figure~\ref{fig:ex-trigger});
+  \item \file{<tag>_lc.txt}: barycentre, start and stop of each bin, rate, lower and upper end of the
+        interval, mean background, excess flag;
+  \item \file{<tag>_windows.txt}: start, stop, duration, significant points and excess photons of each
+        window, and (comment lines) T90 start, stop, duration and their errors.
+\end{itemize}
+
+\subsection{Example: GRB 140508A}
+
+On the example GBM file (section~\ref{sec:examples}):
+\begin{cmd}
+python3 run_trigger.py \
+    --files examples/data/GRB140508A_GBM/glg_tte_n10_bn140508128_v00_trim.fit \
+    --t0 421211037.598066 --band 10-900keV --sigma 3 --yes --plot-format pdf
+\end{cmd}
+The background is a cubic ($\simeq1050$ c/s); the scan recommends $N=150$ ($\epsilon^-=0.775$, so a point is
+significant when the rate exceeds the background by about 30\%). Five windows are found: the three
+episodes of the burst, $[-0.57, 14.67]$, $[23.33, 28.94]$ and $[36.20, 50.61]$~s, and two faint pulses at
+59--60.5 and 73.4--74.7~s; the global window is $[-0.57, 74.69]$~s (figure~\ref{fig:ex-trigger}). At
+$5\sigma$ the scan recommends $N=300$ and the burst becomes a single window $[-0.25, 59.94]$~s plus the
+pulse at 73.7~s. In 10--900 keV the T90 is $49.3\pm1.6$~s, from $2.93$ to $52.21$~s; in 50--300 keV
+(\opt{--band 50-300keV}) $39.6\pm0.8$~s, from $2.83$ to $42.39$~s.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/ex_trigger.pdf}
+\caption{\file{run_trigger.py} on GRB 140508A (Fermi/GBM n10, 10--900 keV, $3\sigma$, $N=150$). Top:
+adaptive light curve with its $3\sigma$ band, background (black), significant points (red) and burst
+windows (orange). Middle: zoom. Bottom left: histogram of the significant points with the false-alarm
+threshold. Bottom right: optimal-$N$ scan.}
+\label{fig:ex-trigger}
+\end{figure}
+
+Other bursts at $3\sigma$:
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{@{}P{4.3cm}rL@{}}
+\toprule
+GRB (detector) & $N$ & window(s) (s from $t_0$) \\
+\midrule
+080916C (GBM n3) & 150 & $[-0.1, 50.0]$, $[56.5, 69.5]$ \\
+160509A (GBM n3) & 150 & $[0.3, 36.0]$, $[68.1, 69.1]$, $[362.7, 365.9]$, $[373.7, 380.9]$ \\
+210112A (HXMT/HE, example) & 700 & $[149.6, 159.4]$ \\
+110112A (INTEGRAL, example) & 15 & $[-0.61, -0.41]$ \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
 \section{Command-line reference}
 
 All options are optional except \opt{--files-a}. Defaults are in brackets.
@@ -968,6 +1242,7 @@ Option & Meaning \\ \midrule \endhead
 \opt{--region RA,DEC,R} & circular region in degrees (files with RA/DEC) \\
 \opt{--region-xy X,Y,R} & circular region in pixels (files with X/Y) \\
 \opt{--min-dt DT} & drop events closer than DT seconds to the previous one \\
+\opt{--gap-gti S} & remove from the GTIs the gaps between events longer than S seconds [0.5 for HERMES, else off] \\
 \bottomrule
 \end{longtable}}
 
@@ -996,7 +1271,7 @@ Option & Meaning \\ \midrule \endhead
 \opt{--t90-catalog F}, \opt{--grb N} & read the T90 of burst N from catalogue F (\file{GRB_params_data.txt} format) \\
 \opt{--tstep S} & slice length for time-resolved analyses \\
 \opt{--pad-factor F} & padding $=F\times T$ before and after [1] \\
-\opt{--no-gti} & persistent: ignore the GTIs \\
+\opt{--no-gti} & persistent: one window over the whole observation, gaps filled with simulated background \\
 \opt{--gti-bkg} & persistent: simulated background before and after each window \\
 \opt{--min-gti S} & skip GTIs shorter than S seconds [0] \\
 \opt{--min-frac F} & drop a last slice shorter than $F\times$ \opt{--tstep} [0.5] \\
@@ -1030,7 +1305,8 @@ Option & Meaning \\ \midrule \endhead
 \begin{longtable}{@{}P{4.1cm}p{10.2cm}@{}}
 \toprule
 Option & Meaning \\ \midrule \endhead
-\opt{--outdir D} & results folder [\file{products_v3/<file>_<mode>}] \\
+\opt{--outdir D} & results folder [\file{products_v3/<data folder>/<object>/<mode>_<bands>}] \\
+\opt{--tag T} & suffix \file{_T} of the default folder, to keep variants of the same analysis \\
 \opt{--plots P} & \opt{auto} (per-analysis plots up to 30 analyses), \opt{all}, \opt{summary} [\opt{auto}] \\
 \opt{--jobs N} & parallel processes [1] \\
 \opt{--config F} & JSON file with options (section~\ref{sec:config}) \\
@@ -1068,7 +1344,13 @@ python run_delays.py --config xmm_run.json --nsim 500
 \section{Outputs}
 \label{sec:outputs}
 
-Each run writes to \opt{--outdir}:
+Each run writes to \opt{--outdir}. Without it, the products are collected by data folder:
+the path of the files below \file{GRB_data/} (or \file{data/}) is mirrored, followed by the object
+(GRB name, or file name for persistent sources) and the analysis (mode and bands; two detectors add
+\file{<dirA>_vs_<dirB>_}). For example \file{GRB_data/autocab/x.evt} with \opt{--mode autocorr
+--band-a 3-60keV} goes to \file{products_v3/autocab/x/autocorr_3-60keV/}. The same command always
+rewrites the same folder; \opt{--tag T} appends \file{_T} to keep variants side by side.
+The folder contains:
 
 \begin{center}
 \small
@@ -1278,10 +1560,14 @@ warning that a region is ignored & that file has no position columns and is used
 \begin{cmd}
 python tests/test_equivalence.py            # light curves, CCF sign, simulation
 python tests/make_synthetic.py /tmp/synth   # FITS files with known lags
+python tests/test_trigger.py                # trigger: intervals, false alarms, injected burst
 \end{cmd}
 
 On the synthetic files the package recovers the injected lags: $0.27\pm0.03$ s for a burst with 0.30 s,
 $207\pm21$ s and $230\pm18$ s (with \opt{--gti-bkg}) for a persistent source with 222 s, and
 $\sccf=0.44$ s for pulses with $\sigma_p=0.3$ s (expected $0.42$ s).
+For the trigger, a FRED pulse starting at 5~s over a sloped background of 800 c/s is found as a single
+window starting at 5.3~s, with no window elsewhere; its T90 start is recovered and its T90 stop comes
+out early by $\simeq4$~s because of the faint tail (section~\ref{sec:trigger-t90}).
 
 \end{document}

@@ -93,6 +93,11 @@ def build_bands(opts):
         raise ValueError("energy/energy-time modes require --bands")
     ref = opts.get("ref_band", "complement")
     pairs = []
+    if ref == "same":
+        # spatial delays vs energy: each band of A against the same band of B (two series)
+        if opts.get("same_events", not opts.get("files_b")):
+            raise ValueError("--ref-band same needs two series (--files-a and --files-b)")
+        return [(b, b) for b in bands]
     if ref in (None, "complement"):
         lo = min(b.emin for b in bands)
         hi = max(b.emax for b in bands)
@@ -135,7 +140,9 @@ def run(opts: dict):
     os.makedirs(outdir, exist_ok=True)
     read_kw = dict(energy_column=opts.get("energy_column"), pi_gain=opts.get("pi_gain"),
                    pi_offset=opts.get("pi_offset"), region=opts.get("region"),
-                   region_xy=opts.get("region_xy"), min_dt=opts.get("min_dt"))
+                   region_xy=opts.get("region_xy"), min_dt=opts.get("min_dt"),
+                   spike_filter={"on": True, "off": False}.get(opts.get("spike_filter")),
+                   gap_gti=opts.get("gap_gti"))
     t0 = opts.get("t0", "auto")
     if t0 in ("auto", "trigger", None):
         # --t0-file: trigger taken from another file (e.g. GBM for an HXMT burst),
@@ -149,13 +156,16 @@ def run(opts: dict):
         else:
             t0 = "auto"
     print("[delays] reading event files...", flush=True)
-    ev_a, ref_mjd = load_events(opts["files_a"], t0=t0, **read_kw)
+    binned = str(opts.get("binned") or "").lower()       # "a", "b" or "ab": ASCII light curves
+    tpix = opts.get("timepixr")
+    ev_a, ref_mjd = load_events(opts["files_a"], t0=t0, binned="a" in binned, timepixr=tpix, **read_kw)
     same = not opts.get("files_b")
     if same:
         ev_b = ev_a
     else:
         # B in the same time system and with the same t0 (MET) as A
-        ev_b, _ = load_events(opts["files_b"], t0=ev_a.t0, ref_mjd=ref_mjd, **read_kw)
+        ev_b, _ = load_events(opts["files_b"], t0=ev_a.t0, ref_mjd=ref_mjd,
+                              binned="b" in binned, timepixr=tpix, **read_kw)
     opts["same_events"] = same
     print(f"[delays] A: {ev_a.label}  {len(ev_a)} events  ({', '.join(map(os.path.basename, ev_a.files))})")
     if not same:

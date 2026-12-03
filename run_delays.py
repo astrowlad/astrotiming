@@ -62,6 +62,18 @@ def t90_from_catalog(path, grb):
 
     `grb` may be 'bn121011469', 'GRB121011469', '121011469' or a unique prefix
     such as '090902' (LAT file names carry only the date)."""
+    c = _catalog_row(path, grb)
+    t90, t90_err, t90_start = float(c[5]), float(c[6]), float(c[7])
+    return c[1], t90_start, t90_start + t90, t90_err
+
+
+def trigger_from_catalog(path, grb):
+    """Fermi/GBM trigger time (UTC, ISO) of `grb` from GRB_params_data.txt."""
+    c = _catalog_row(path, grb)
+    return c[1], c[4].replace(" ", "T")
+
+
+def _catalog_row(path, grb):
     key = re.sub(r"^(bn|GRB)", "", grb.strip())
     rows = []
     with open(path) as f:
@@ -76,9 +88,30 @@ def t90_from_catalog(path, grb):
     if len(rows) > 1:
         raise ValueError(f"{grb} is ambiguous in {path}: "
                          + ", ".join(c[1] for c in rows) + " (use --grb with the full name)")
-    c = rows[0]
-    t90, t90_err, t90_start = float(c[5]), float(c[6]), float(c[7])
-    return c[1], t90_start, t90_start + t90, t90_err
+    return rows[0]
+
+
+def resolve_t0(opts):
+    """Instruments without TRIGTIME (e.g. GRID): if --t0 is auto and a GRB is named (--grb)
+    or found in the file names, t0 = Fermi/GBM trigger time from the catalogue, so that the
+    catalogue T90 (relative to that trigger) applies. --t0 also accepts an ISO UTC date."""
+    if opts.get("t0") not in (None, "auto") or opts.get("source", "transient") != "transient":
+        return
+    from delays.io import find_trigger
+    files = list(opts.get("files_a") or []) + list(opts.get("files_b") or [])
+    if find_trigger(opts["files_a"], list(opts.get("t0_file") or []) + list(opts.get("files_b") or [])) is not None:
+        return
+    grb = opts.get("grb") or grb_name_from_files(files)
+    cat = opts.get("t90_catalog") or find_catalog(files)
+    if not grb or not cat:
+        return
+    try:
+        name, iso = trigger_from_catalog(cat, grb)
+    except ValueError:
+        return
+    opts["t0"] = iso
+    opts.setdefault("object_name", name)
+    print(f"[delays] no TRIGTIME in the files: t0 = {name} trigger {iso} UTC from {cat}")
 
 
 def grb_name_from_files(paths):
@@ -97,6 +130,46 @@ def grb_name_from_files(paths):
         if m:
             return m.group(1)
     return None
+
+
+DATA_ROOTS = ("grb_data", "data")
+
+
+def default_outdir(opts):
+    """products_v3/<data folder>/<object>/<analysis>: the data folder mirrors where the files
+    sit below GRB_data/ (or data/), e.g. GRB_data/autocab/x.evt -> products_v3/autocab/;
+    the object is the GRB (GRBYYMMDDx) or the file name; the analysis is mode + bands
+    (+ --tag). The same command always writes to the same folder."""
+    files = [os.path.abspath(f) for f in list(opts.get("files_a") or []) + list(opts.get("files_b") or [])]
+    common = os.path.commonpath([os.path.dirname(f) for f in files])
+    parts = common.split(os.sep)
+    idx = [i for i, d in enumerate(parts) if d.lower() in DATA_ROOTS]
+    group = os.path.join(*parts[idx[-1] + 1:]) if idx and idx[-1] + 1 < len(parts) else \
+        ("" if idx else os.path.basename(common))
+    grb = opts.get("object_name") or opts.get("grb") or grb_name_from_files(files)
+    if grb and opts.get("source", "transient") == "transient":
+        obj = grb if str(grb).upper().startswith("GRB") else f"GRB{grb}"
+    else:
+        obj = os.path.splitext(os.path.basename(files[0]))[0]
+    mode = opts.get("mode", "simple")
+    clean = lambda b: str(b).replace(" ", "").replace("/", "-")
+    if mode in ("simple", "time", "autocorr") and opts.get("band_a"):
+        bands = clean(opts["band_a"])
+        if mode != "autocorr" and opts.get("band_b"):
+            bands += "_vs_" + clean(opts["band_b"])
+        run = f"{mode}_{bands}"
+    else:
+        run = mode
+    if opts.get("files_b") and mode != "autocorr":     # two detectors: name them by their folders
+        da = os.path.basename(os.path.dirname(os.path.abspath(opts["files_a"][0])))
+        db = os.path.basename(os.path.dirname(os.path.abspath(opts["files_b"][0])))
+        if da != db:
+            run = f"{da}_vs_{db}_{run}"
+    if opts.get("tag"):
+        run += f"_{opts['tag']}"
+    if group and obj.upper().replace("GRB", "")[:6] in os.path.basename(group).upper():
+        obj = ""                                    # folder already named after the object
+    return os.path.join("products_v3", group, obj, run)
 
 
 def find_catalog(paths):
@@ -129,6 +202,7 @@ def resolve_t90(opts):
         name, s, e, err = t90_from_catalog(cat, grb)
     except ValueError as exc:
         sys.exit(f"{exc}: give --tstart and --tstop by hand")
+    opts.setdefault("object_name", name)
     if opts.get("tstart") is None:
         opts["tstart"] = s
     if opts.get("tstop") is None:
@@ -144,7 +218,9 @@ def build_parser():
     g.add_argument("--files-a", nargs="+", help="event files of series A (several files are merged, e.g. several NaI)")
     g.add_argument("--files-b", nargs="+", help="event files of series B (default: same as A)")
     g.add_argument("--t0", default=None,
-                   help="reference time: auto (TRIGTIME or GTI start), trigger, tstart, or numeric MET")
+                   help="reference time: auto (TRIGTIME; without it, the catalogue trigger of --grb; "
+                        "else GTI start), trigger, tstart, numeric MET, or UTC date "
+                        "(e.g. 2023-07-03T22:53:07.384)")
     g.add_argument("--t0-file", nargs="+",
                    help="file(s) to take TRIGTIME from (e.g. GBM for HXMT), converted via MJDREF")
     g.add_argument("--energy-column", help="force the energy column")
@@ -153,6 +229,19 @@ def build_parser():
     g.add_argument("--region", type=_floats(3), help="RA,DEC,R [deg] (LAT/LLE)")
     g.add_argument("--region-xy", type=_floats(3), help="X,Y,R [pixel] (XMM, NuSTAR, ...)")
     g.add_argument("--min-dt", type=float, help="drop events closer than min-dt s to the previous one")
+    g.add_argument("--binned", choices=["a", "b", "ab"],
+                   help="series given as binned light curves in ASCII (time, counts[, width]); "
+                        "FITS light curves (TIME + COUNTS/RATE, e.g. INTEGRAL SPI-ACS) are "
+                        "recognised automatically. Bins are turned into pseudo-photons")
+    g.add_argument("--timepixr", type=float,
+                   help="binned curves: position of TIME in the bin (0 = start, 0.5 = centre); "
+                        "default from the header (TIMEPIXR), else 0")
+    g.add_argument("--gap-gti", type=float,
+                   help="remove from the GTIs the gaps between events longer than this (s), e.g. "
+                        "lost telemetry packets (default: 0.5 for HERMES, off otherwise; 0 = off)")
+    g.add_argument("--spike-filter", choices=["auto", "on", "off"],
+                   help="files with several readout channels (EVENTS0..n): remove noise bursts "
+                        "confined to one channel (auto: on for GRID)")
 
     g = p.add_argument_group("analysis")
     g.add_argument("--mode", choices=["simple", "energy", "time", "energy-time", "autocorr"],
@@ -161,7 +250,8 @@ def build_parser():
     g.add_argument("--band-a", help="band A, e.g. 100-900keV (simple/time modes)")
     g.add_argument("--band-b", help="band B")
     g.add_argument("--bands", nargs="+", help="bands for the lag-energy spectrum")
-    g.add_argument("--ref-band", help="reference band or 'complement' (default)")
+    g.add_argument("--ref-band", help="reference band, 'complement' (default), or 'same': each band "
+                                       "of A against the same band of B (spatial delays vs energy)")
     g.add_argument("--ref-range", help="total range for the complementary reference")
     g.add_argument("--allow-overlap", action="store_true",
                    help="do not exclude the band from the reference when they overlap")
@@ -175,7 +265,9 @@ def build_parser():
     g.add_argument("--tstep", type=float, help="duration of the sub-windows (lag vs time)")
     g.add_argument("--pad-factor", type=float, help="padding = pad_factor * T before and after (default 1)")
     g.add_argument("--no-gti", dest="use_gti", action="store_false", default=None,
-                   help="persistent sources: ignore the GTIs")
+                   help="persistent sources: one window over the whole observation (or "
+                        "[--tstart, --tstop]); the gaps between GTIs are filled with simulated "
+                        "background at the mean rate")
     g.add_argument("--gti-bkg", action="store_true", default=None,
                    help="persistent sources: add simulated background T before and T after each window")
     g.add_argument("--min-gti", type=float, help="drop GTIs shorter than this (s)")
@@ -209,7 +301,8 @@ def build_parser():
     g.add_argument("--seed", type=int)
 
     g = p.add_argument_group("output")
-    g.add_argument("--outdir", help="output directory")
+    g.add_argument("--outdir", help="output directory (default: products_v3/<data folder>/<object>/<mode_bands>)")
+    g.add_argument("--tag", help="suffix appended to the default output folder, to keep variants of the same analysis")
     g.add_argument("--plots", choices=["auto", "all", "summary"],
                    help="auto: per-pair plots only if <= 30 analyses")
     g.add_argument("--jobs", type=int, help="parallel processes")
@@ -250,10 +343,10 @@ def main(argv=None):
         opts["t0"] = float(t0)
     except (TypeError, ValueError):
         pass
+    resolve_t0(opts)
     resolve_t90(opts)
     if not opts.get("outdir"):
-        base = os.path.splitext(os.path.basename(opts["files_a"][0]))[0]
-        opts["outdir"] = os.path.join("products_v3", f"{base}_{opts['mode']}")
+        opts["outdir"] = default_outdir(opts)
     run(opts)
 
 

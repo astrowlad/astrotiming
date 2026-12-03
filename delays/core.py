@@ -194,7 +194,10 @@ def _estimate_fill_rate(toa, fill, start, stop, core_start, core_stop, user_rate
     # no measurable background: mean level in the core (persistent sources) or upper limit
     inside = toa[(toa >= core_start) & (toa <= core_stop)]
     if inside.size:
-        return inside.size / (core_stop - core_start)
+        # exposure of the core without the intervals to be filled (gaps between GTIs)
+        holes = np.clip(np.minimum(fill[:, 1], core_stop) - np.maximum(fill[:, 0], core_start), 0, None)
+        expo = (core_stop - core_start) - holes.sum()
+        return inside.size / (expo if expo > 0 else core_stop - core_start)
     return ul / (stop - start)
 
 
