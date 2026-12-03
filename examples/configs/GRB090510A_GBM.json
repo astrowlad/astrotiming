@@ -1,0 +1,11 @@
+{
+  "files-a": [
+    "../data/GRB090510A_GBM/glg_tte_n6_bn090510016_v00_trim.fits"
+  ],
+  "t0": 263607781.97109,
+  "tstart": -0.048,
+  "tstop": 0.912,
+  "pad-factor": 1.5,
+  "mode": "autocorr",
+  "band-a": "10-900keV"
+}

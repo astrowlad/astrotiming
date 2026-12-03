@@ -334,23 +334,70 @@ def find_windows(lc, hist, merge_gap):
 # Optimal N
 # --------------------------------------------------------------------------
 
-def scan_N(t, bkg, nsigma, dt_def, grid, frac):
+def noise_excess(lc, dt_def="contiguous"):
+    """Mean and standard deviation of excess_photons(lc) when only background is present.
+
+    With x = B dt ~ Gamma(a) (a = N contiguous, N-1 paper), a point is flagged when
+    x < c = N eps-, and adds N - x photons: E[(N-x) 1{x<c}] = N P(a,c) - a P(a+1,c),
+    E[(N-x)^2 1{x<c}] = N^2 P(a,c) - 2 N a P(a+1,c) + a(a+1) P(a+2,c); the n points
+    are independent (gammainc = regularized lower P)."""
+    N = lc["N"]
+    a = N if dt_def == "contiguous" else max(N - 1, 1)
+    c = N * lc["eps"][0]
+    P0, P1, P2 = gammainc(a, c), gammainc(a + 1, c), gammainc(a + 2, c)
+    m1 = N * P0 - a * P1
+    m2 = N * N * P0 - 2 * N * a * P1 + a * (a + 1) * P2
+    n = lc["tc"].size
+    return n * m1, np.sqrt(max(n * (m2 - m1 * m1), 0.0))
+
+
+def detection_score(lc, gti, width):
+    """Trial-corrected significance of the most significant histogram bin:
+    -log10(nbins * min_i P(X >= n_sig_i | Binom(n_all_i, p_FA))); > -log10(far) = detection."""
+    edges = np.arange(gti[0, 0], gti[-1, 1] + width, width)
+    n_all, _ = np.histogram(lc["tc"], edges)
+    n_sig, _ = np.histogram(lc["tc"][lc["excess"]], edges)
+    on = (n_all > 0) & (n_sig > 0)
+    nbins = max(int(np.sum(n_all > 0)), 1)
+    if not on.any():
+        return 0.0
+    logp = binom.logsf(n_sig[on] - 1, n_all[on], lc["p_fa"]).min() / np.log(10)
+    return float(max(-(logp + np.log10(nbins)), 0.0))
+
+
+def scan_N(t, bkg, nsigma, dt_def, grid, frac, gti=None, hist_bin=None, far=1e-3):
+    """Optimal N, among the N with which the burst is detected (detection_score >
+    -log10 far, the histogram step that gives the windows): smallest N whose net excess
+    photons (excess of the significant points minus the mean expected from background-
+    only false alarms, noise_excess) is >= frac of the maximum. Without the detection
+    condition, for faint short bursts the excess is dominated by the false alarms of
+    the whole light curve and the scan ends on the smallest N.
+    No N detects the burst: the N with the highest score.
+    Columns: N, net excess, n_sig, dt_1%, dt_med, eps-, p_FA, noise mean, noise sd, score."""
+    if gti is None:
+        gti = np.array([[t[0], t[-1]]])
     rows = []
     for N in grid:
         if (t.size - 1) // N < 50:
             continue
         lc = flag_points(adaptive_lc(t, N, dt_def), bkg, nsigma, dt_def)
-        S = excess_photons(lc)
+        mu, sd = noise_excess(lc, dt_def)
+        S = excess_photons(lc) - mu
         dt_min = np.percentile(lc["dt"], 1)  # ~ best time resolution (peak)
         dt_bkg = np.median(lc["dt"])
+        score = detection_score(lc, gti, hist_bin or 10 * dt_bkg)
         rows.append((N, S, int(lc["excess"].sum()), dt_min, dt_bkg,
-                     lc["eps"][0], lc["p_fa"]))
+                     lc["eps"][0], lc["p_fa"], mu, sd, score))
     rows = np.array(rows)
-    Smax = rows[:, 1].max()
-    if Smax <= 0:
+    if rows[:, 9].max() <= 0:
         return rows, None
-    ok = rows[:, 1] >= frac * Smax
-    Nopt = int(rows[ok, 0].min())
+    det = rows[:, 9] > -np.log10(far)          # N with which the burst is detected
+    if not det.any():                         # none: the most significant N
+        return rows, int(rows[np.argmax(rows[:, 9]), 0])
+    smax = rows[det, 1].max()
+    if smax <= 0:
+        return rows, int(rows[det, 0][np.argmax(rows[det, 9])])
+    Nopt = int(rows[det & (rows[:, 1] >= frac * smax), 0].min())
     return rows, Nopt
 
 
@@ -359,7 +406,7 @@ def scan_N(t, bkg, nsigma, dt_def, grid, frac):
 # --------------------------------------------------------------------------
 
 def make_plot(lc, bkg, hist, windows, scan, Nopt, args, meta, out_png):
-    """args needs: sigma, show, nopt_frac, hist_bin_used."""
+    """args needs: sigma, show, nopt_frac, far, hist_bin_used."""
     import matplotlib
     if not args.show:
         matplotlib.use("Agg")
@@ -420,8 +467,10 @@ def make_plot(lc, bkg, hist, windows, scan, Nopt, args, meta, out_png):
     ax3.legend(fontsize=8)
 
     if scan is not None and len(scan):
-        ax4.plot(scan[:, 0], scan[:, 1], "o-", color="tab:green")
-        ax4.axhline(args.nopt_frac * scan[:, 1].max(), color="gray", ls=":",
+        ax4.plot(scan[:, 0], scan[:, 1], "o-", color="tab:green", label="net excess photons")
+        det = scan[:, 9] > -np.log10(args.far)
+        ax4.plot(scan[det, 0], scan[det, 1], "o", mfc="none", mec="k", ms=9, label="burst detected")
+        ax4.axhline(args.nopt_frac * scan[det, 1].max() if det.any() else 0, color="gray", ls=":",
                     label=f"{args.nopt_frac:.0%} of max")
         if Nopt:
             ax4.axvline(Nopt, color="tab:green", ls="--",
@@ -429,7 +478,7 @@ def make_plot(lc, bkg, hist, windows, scan, Nopt, args, meta, out_png):
         ax4.axvline(N, color="tab:red", ls="-", lw=0.8, label=f"used N={N}")
         ax4.set_xscale("log")
         ax4.set_xlabel("N (photons per bin)")
-        ax4.set_ylabel(f"excess photons in points > {k:g}σ")
+        ax4.set_ylabel(f"net excess photons in points > {k:g}σ")
         ax4.legend(fontsize=8)
     else:
         ax4.set_axis_off()
@@ -465,13 +514,13 @@ def find_burst(t, gti, sigma=3.0, N=None, dt_def="contiguous", bkg_intervals=Non
         " source-masked: "
         + (", ".join(f"[{a:.1f},{b:.1f}]" for a, b in src_mask) or "none"))
 
-    scan, Nopt = scan_N(t, bkg, sigma, dt_def, list(N_grid), nopt_frac)
+    scan, Nopt = scan_N(t, bkg, sigma, dt_def, list(N_grid), nopt_frac, gti, hist_bin, far)
     say(f"\nOptimal-N scan at {sigma:g} sigma:")
-    say("     N   excess_ph  n_sig   dt_1%(s)   dt_med(s)   eps-     p_FA")
+    say("     N  score  net_excess  noise(mean+-sd)  n_sig   dt_1%(s)   dt_med(s)   eps-     p_FA")
     for row in scan:
         mark = "  <== recommended" if Nopt and int(row[0]) == Nopt else ""
-        say(f"{int(row[0]):6d} {row[1]:11.0f} {int(row[2]):6d} {row[3]:10.4g} "
-            f"{row[4]:11.4g} {row[5]:7.4f} {row[6]:9.2e}{mark}")
+        say(f"{int(row[0]):6d} {row[9]:6.2f} {row[1]:11.0f} {row[7]:8.0f} +-{row[8]:5.0f} {int(row[2]):6d} "
+            f"{row[3]:10.4g} {row[4]:11.4g} {row[5]:7.4f} {row[6]:9.2e}{mark}")
     if Nopt is None:
         say("No significant excess for any N in the grid.")
         Nopt = 10

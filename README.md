@@ -1,5 +1,4 @@
 # delays v3
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24785143.svg)](https://doi.org/10.5281/zenodo.24785143)
 
 Time lags and variability time scales from photon event files of high-energy
 instruments (Fermi/GBM and LAT, INTEGRAL, Insight-HXMT, XMM-Newton, NICER, NuSTAR, ...),
@@ -104,9 +103,9 @@ mean (1/σ²) with χ², useful for the `simple` and `energy` modes on persisten
 
 ## Example data
 
-`examples/` contains three GRBs from the hand-analysed library, one per instrument, with
-event files trimmed around the burst (27 MB): GRB 110112A (INTEGRAL/IBAS), GRB 140508A
-(Fermi/GBM) and GRB 210112A (Insight-HXMT/HE). Each has a JSON configuration with the
+`examples/` contains four GRBs from the hand-analysed libraries, with event files trimmed
+around the burst (28 MB): GRB 110112A (INTEGRAL/IBAS), GRB 140508A (Fermi/GBM, long),
+GRB 210112A (Insight-HXMT/HE) and the short GRB 090510A (Fermi/GBM). Each has a JSON configuration with the
 parameters of the hand-made analysis and `reference.json` lists the hand-made choices and
 results. See `examples/README.md` and the manual for the equivalent full commands.
 The [tutorial](TUTORIAL.md) also uses them for a lag between two energy bands, an
@@ -256,10 +255,14 @@ arXiv:2506.04014, Sect. 2.2 and Appendices A-C). Algorithm in `delays/trigger.py
    degree chosen by BIC in 0..4 (`--bkg-deg`), with iterative clipping of the source; or
    only on `--bkg-intervals "-25:-5,150:300"`.
 2. **Optimal N**: for each N of `--N-grid`, the excess photons (above background) in the
-   points significant at `--sigma` are counted; the recommended N is the smallest one that
-   recovers `--nopt-frac` (90%) of the maximum: beyond it only time resolution is lost. It is
-   proposed interactively (Enter to accept, or type another N); `--N` imposes it, `--yes`
-   accepts it.
+   points significant at `--sigma` are counted, minus the mean expected from the false alarms
+   of the whole light curve (exact for a Poisson background); N "detects" the burst when the
+   most significant bin of the histogram of step 5 passes the `--far` threshold. The
+   recommended N is the smallest one, among those that detect the burst, that recovers
+   `--nopt-frac` (90%) of the maximum net excess: beyond it only time resolution is lost.
+   Without the false-alarm correction, on short or faint bursts the scan ends on the smallest
+   N. It is proposed interactively (Enter to accept, or type another N); `--N` imposes it,
+   `--yes` accepts it.
 3. **Rate points**: r_i = N/Δt_i with the equal-density interval
    [ε⁻(N,k) r_i, ε⁺(N,k) r_i] at k = `--sigma` (any real value), computed exactly for any N.
    `--table-dir` uses precomputed `gmin_gmax(Ksigma).txt` tables instead (N ≤ 100).
@@ -282,7 +285,8 @@ arXiv:2506.04014, Sect. 2.2 and Appendices A-C). Algorithm in `delays/trigger.py
    times C reaches 5% / 95% of the total (`--t90-frac 0.5` gives T50); errors from 200
    bootstrap resamplings of the photons. On single GBM NaI detectors (50-300 keV) it is
    close to the catalogue: 080916C 63.3 ± 1.0 s [1.41, 64.69] (catalogue 62.98 ± 0.81
-   [1.28, 64.26]); 140508A 39.6 ± 0.8 s (44.3); 140110A 7.4 ± 0.5 s (9.5 ± 1.6). Faint
+   [1.28, 64.26]); 140508A 39.6 ± 0.8 s (44.3); 140110A 7.4 ± 0.5 s (9.5 ± 1.6); short
+   090510A 0.86 ± 0.05 s [−0.01, 0.85] (0.96). Faint
    tails beyond the interval are lost, so T90 stop can come out early for slowly
    decaying bursts.
 
@@ -298,6 +302,8 @@ merged, `--band 10-900keV`, `--t0`).
 python3 run_trigger.py --files glg_tte_n3_bn080916009_v01.fit --band 10-900keV --sigma 3
 python3 run_trigger.py --files examples/data/GRB140508A_GBM/glg_tte_n10_bn140508128_v00_trim.fit \
     --t0 421211037.598066 --band 10-900keV --sigma 4 --yes
+python3 run_trigger.py --files examples/data/GRB090510A_GBM/glg_tte_n6_bn090510016_v00_trim.fits \
+    --band 50-300keV --sigma 3 --yes            # short burst: use a hard band
 ```
 
 Output in `--outdir` (default `products_v3/trigger`): `<file>_N<N>_<k>sigma.png` (light
@@ -311,8 +317,9 @@ stop, duration and errors as comment lines).
 | 080916C (GBM n3)        | 3 | 150 | [−0.1, 50.0], [56.5, 69.5]                     |
 | 160509A (GBM n3)        | 3 | 150 | [0.3, 36.0], [68.1, 69.1], [362.7, 365.9], [373.7, 380.9] |
 | 140508A (GBM n10, example) | 3 | 150 | [−0.6, 14.7], [23.3, 28.9], [36.2, 50.6], [59.1, 60.5], [73.4, 74.7] |
-| 210112A (HXMT/HE, example) | 3 | 700 | [149.6, 159.4]                             |
-| 110112A (INTEGRAL, example) | 3 | 15 | [−0.61, −0.41]                              |
+| 210112A (HXMT/HE, example) | 3 | 700 | [152.06, 159.61]                           |
+| 110112A (INTEGRAL, example) | 3 | 200 | [−0.72, −0.22]                             |
+| 090510A (GBM n6, example, 50-300 keV) | 3 | 15 | [−0.02, 0.86]                    |
 
 ## Tests
 

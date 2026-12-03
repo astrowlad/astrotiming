@@ -31,5 +31,16 @@
     "fit_width": 0.1,
     "sigma_ccf": 0.031863,
     "lag_std": 0.027385
+  },
+  {
+    "name": "GRB090510A_GBM",
+    "instrument": "Fermi/GBM",
+    "note": "short, single NaI",
+    "t90": 0.9600000000000001,
+    "nbin": 10,
+    "res": 0.001,
+    "fit_width": 0.05,
+    "sigma_ccf": 0.019331,
+    "lag_std": 0.002665
   }
 ]

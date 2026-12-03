@@ -744,7 +744,7 @@ event files cut in time around the burst (event rows outside the kept interval a
 clipped, all the other extensions and keywords are unchanged and a HISTORY card records the cut), one JSON
 configuration per burst in \file{examples/configs/} with the parameters of the analysis made by hand
 ($t_0$, T90, band, padding of 1.5~T90 on each side, auto-correlation), and \file{examples/reference.json}
-with the hand-made choices and results. Three bursts, one per instrument, are described here:
+with the hand-made choices and results. Four bursts are described here:
 
 \begin{center}
 \small
@@ -755,6 +755,7 @@ burst & instrument & T90 [s] & band & notes \\
 GRB110112A & INTEGRAL/IBAS & 6.6 & 0--1000 keV & faint, single pulse; times in IJD days \\
 GRB140508A & Fermi/GBM n10 & 47 & 10--1000 keV & long, single NaI \\
 GRB210112A & \textit{Insight}-HXMT/HE & 18 & 10--1000 keV & long, bright \\
+GRB090510A & Fermi/GBM n6 & 0.96 & 10--900 keV & short, single NaI; kept over $\pm60$~s \\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -818,6 +819,26 @@ python3 run_delays.py \
 \end{cmd}
 \opt{--min-dt 1e-6} drops the HE events closer than 1~$\mu$s to the previous one.
 
+\subsection{GRB 090510A (Fermi/GBM, short burst)}
+
+\begin{cmd}
+# hand-made parameters
+python3 run_delays.py --config examples/configs/GRB090510A_GBM.json \
+    --nbin 10 --res 0.001 --fit manual --fit-width 0.05 \
+    --seed 1 --outdir products_v3/examples/GRB090510A
+# full
+python3 run_delays.py \
+    --files-a examples/data/GRB090510A_GBM/glg_tte_n6_bn090510016_v00_trim.fits \
+    --t0 263607781.97109 --tstart -0.048 --tstop 0.912 --pad-factor 1.5 \
+    --mode autocorr --band-a 10-900keV \
+    --nbin 10 --res 0.001 --fit manual --fit-width 0.05 \
+    --nsim 1000 --seed 1 --outdir products_v3/examples/GRB090510A
+\end{cmd}
+A bright short burst (T90 = 0.96~s). The learned model of section~\ref{sec:learned} is trained on long
+bursts and does not apply to short ones: it chooses a much narrower fit window and underestimates \sccf{}
+(table below), so the hand-made parameters are given here. The file is kept over $\pm60$~s around the
+burst, so that the background of \file{run_trigger.py} can be fitted (section~\ref{sec:trigger}).
+
 \subsection{Results}
 
 With 1000 Monte Carlo realizations (the default) and \opt{--seed 1} (lag error = standard deviation of the Monte Carlo
@@ -835,15 +856,17 @@ burst & $N$ & res [s] & fw [s] & lag err [s] & \sccf{} [s] & $N$ & res [s] & fw 
 GRB110112A & 50 & $10^{-3}$ & 0.13 & 0.019 & $0.050^{+0.030}_{-0.008}$ & 10 & $10^{-3}$ & 0.1 & 0.027 & 0.032 \\
 GRB140508A & 60 & $10^{-3}$ & 0.14 & 0.0092 & $0.115^{+0.014}_{-0.016}$ & 100 & $10^{-3}$ & 0.25 & 0.010 & 0.213 \\
 GRB210112A & 250 & $10^{-3}$ & 0.071 & 0.010 & $0.019^{+0.015}_{-0.002}$ & 750 & $10^{-3}$ & 0.1 & 0.035 & 0.133 \\
+GRB090510A & 20 & $10^{-4}$ & 0.013 & 0.0021 & $0.0064^{+0.0028}_{-0.0010}$ & 10 & $10^{-3}$ & 0.05 & 0.0027 & 0.019 \\
 \bottomrule
 \end{tabular}
 \end{center}
 
-All lags are compatible with zero, as expected for an auto-correlation. The three examples can be run
-together, with a table against the hand-made analyses, by
+All lags are compatible with zero, as expected for an auto-correlation. With the hand-made parameters
+(commands above) GRB 090510A gives a lag error of 0.0028~s and $\sccf=0.0182^{+0.0028}_{-0.0005}$~s, as in
+the hand-made analysis. The examples can be run together, with a table against the hand-made analyses, by
 \begin{cmd}
 python3 examples/run_examples.py --fit learned \
-    --only GRB110112A_INTEGRAL GRB140508A_GBM GRB210112A_HXMT
+    --only GRB110112A_INTEGRAL GRB140508A_GBM GRB210112A_HXMT GRB090510A_GBM
 \end{cmd}
 
 \subsection{Lag between two energy bands}\label{sec:ex-twobands}
@@ -1092,12 +1115,31 @@ printed at the end of the run.
 
 A small $N$ resolves fast pulses but has wide intervals ($\epsilon^-$ far below 1): only very bright points
 are significant. A large $N$ detects faint emission but smooths the light curve. For each $N$ of
-\opt{--N-grid} (3 to 1000) the trigger is run with the first-guess background and the excess photons in the
-significant points, $S(N)=\sum_{\mathrm{sig}}(N-\bar B_i\Delta t_i)$, are computed. $S$ grows with $N$ and
-then flattens when the whole burst is detected; the recommended $N$ is the smallest one with
-$S(N)\ge$ \opt{--nopt-frac} $\times \max S$ (0.9). The scan is printed (with the best and median bin
-duration, $\epsilon^-$ and $p_{\mathrm{FA}}$ for each $N$) and, in a terminal, the program asks to accept the
-recommended value (Enter) or to type another $N$. \opt{--N} imposes $N$, \opt{--yes} accepts the
+\opt{--N-grid} (3 to 1000) the trigger is run with the first-guess background and two quantities are
+computed.
+
+\emph{Net excess photons} in the significant points,
+\begin{equation}
+S(N)=\sum_{\mathrm{sig}}(N-\bar B_i\Delta t_i) \;-\; n\,\mu_1 ,
+\end{equation}
+where the last term is the mean contribution of the false alarms of the $n$ rate points of the whole light
+curve. With $x=\bar B\Delta t\sim\Gamma(a)$ ($a=N$, or $N-1$ with \opt{--dt-def paper}) a background point
+is flagged when $x<c=N\epsilon^-$ and adds $N-x$ photons, so
+$\mu_1 = N\,P(a,c) - a\,P(a+1,c)$ ($P$ = regularized lower incomplete gamma); its standard deviation
+$\sqrt{n(\mu_2-\mu_1^2)}$, with $\mu_2=N^2P(a,c)-2NaP(a+1,c)+a(a+1)P(a+2,c)$, is printed as well.
+Without this term, on short or faint bursts the false alarms of the whole background interval outweigh
+the burst at small $N$ and the scan ends on the smallest $N$.
+
+\emph{Detection score}: the trial-corrected significance of the most significant bin of the histogram of
+the significant points (the step that gives the windows), $-\log_{10}(n_\mathrm{bins}\,\min_j P_j)$ with
+$P_j$ the binomial probability of the counts of bin $j$. The burst is detected at that $N$ when the score
+exceeds $-\log_{10}$\opt{--far}.
+
+$S$ grows with $N$ and then flattens when the whole burst is detected; the recommended $N$ is the smallest
+one, among those that detect the burst, with $S(N)\ge$ \opt{--nopt-frac} $\times \max S$ (0.9). When no $N$
+detects the burst the one with the highest score is proposed. The scan is printed (score, $S$, false-alarm
+mean and standard deviation, best and median bin duration, $\epsilon^-$ and $p_{\mathrm{FA}}$ for each $N$)
+and, in a terminal, the program asks to accept the recommended value (Enter) or to type another $N$. \opt{--N} imposes $N$, \opt{--yes} accepts the
 recommendation without asking.
 
 \subsection{T90 from the trigger}\label{sec:trigger-t90}
@@ -1126,6 +1168,7 @@ GRB (detector) & trigger: T90 $[T_\mathrm{start}, T_\mathrm{stop}]$ (s) & catalo
 140508A (n10) & $39.6\pm0.8$ \ $[2.83, 42.39]$ & $44.29\pm0.23$ \ $[2.82, 47.10]$ \\
 140110A (n6) & $7.4\pm0.5$ \ $[-0.19, 7.17]$ & $9.47\pm1.62$ \ $[-0.26, 9.22]$ \\
 160509A (n3) & $354\pm5$ \ $[9.24, 363.30]$ & $369.67\pm0.81$ \ $[8.19, 377.86]$ \\
+090510A (n6, short) & $0.86\pm0.05$ \ $[-0.01, 0.85]$ & $0.96$ \ $[-0.05, 0.91]$ \\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -1153,7 +1196,7 @@ Option & Meaning [default] \\
 \opt{--tmin}, \opt{--tmax} & keep only events in this interval (s from $t_0$) \\
 \opt{--sigma k} & significance level, any real $k>0$ [3] \\
 \opt{--N} & photons per bin [recommended by the scan] \\
-\opt{--N-grid}, \opt{--nopt-frac} & $N$ values of the scan; fraction of $\max S$ [3,\ldots,1000; 0.9] \\
+\opt{--N-grid}, \opt{--nopt-frac} & $N$ values of the scan; fraction of $\max S$ among the $N$ that detect the burst [3,\ldots,1000; 0.9] \\
 \opt{--yes} & accept the recommended $N$ without asking \\
 \opt{--dt-def} & \opt{contiguous} or \opt{paper} [contiguous] \\
 \opt{--bkg-intervals} & background intervals, \opt{"a:b,c:d"} (s) [automatic] \\
@@ -1195,7 +1238,7 @@ significant when the rate exceeds the background by about 30\%). Five windows ar
 episodes of the burst, $[-0.57, 14.67]$, $[23.33, 28.94]$ and $[36.20, 50.61]$~s, and two faint pulses at
 59--60.5 and 73.4--74.7~s; the global window is $[-0.57, 74.69]$~s (figure~\ref{fig:ex-trigger}). At
 $5\sigma$ the scan recommends $N=300$ and the burst becomes a single window $[-0.25, 59.94]$~s plus the
-pulse at 73.7~s. In 10--900 keV the T90 is $49.3\pm1.6$~s, from $2.93$ to $52.21$~s; in 50--300 keV
+pulse at 73.7~s. In 10--900 keV the T90 is $51.7\pm2.2$~s, from $2.95$ to $54.69$~s; in 50--300 keV
 (\opt{--band 50-300keV}) $39.6\pm0.8$~s, from $2.83$ to $42.39$~s.
 
 \begin{figure}[t]
@@ -1217,11 +1260,34 @@ GRB (detector) & $N$ & window(s) (s from $t_0$) \\
 \midrule
 080916C (GBM n3) & 150 & $[-0.1, 50.0]$, $[56.5, 69.5]$ \\
 160509A (GBM n3) & 150 & $[0.3, 36.0]$, $[68.1, 69.1]$, $[362.7, 365.9]$, $[373.7, 380.9]$ \\
-210112A (HXMT/HE, example) & 700 & $[149.6, 159.4]$ \\
-110112A (INTEGRAL, example) & 15 & $[-0.61, -0.41]$ \\
+210112A (HXMT/HE, example) & 700 & $[152.06, 159.61]$ \\
+110112A (INTEGRAL, example) & 200 & $[-0.72, -0.22]$ \\
+090510A (GBM n6, example, 50--300 keV) & 15 & $[-0.02, 0.86]$ \\
 \bottomrule
 \end{tabularx}
 \end{center}
+
+\subsection{Example: GRB 090510A (short burst)}
+
+\begin{cmd}
+python3 run_trigger.py \
+    --files examples/data/GRB090510A_GBM/glg_tte_n6_bn090510016_v00_trim.fits \
+    --band 50-300keV --sigma 3 --yes --plot-format pdf
+\end{cmd}
+$t_0$ is the \file{TRIGTIME} of the file. The scan recommends $N=15$ ($\epsilon^-=0.409$): at $N=3$ the
+excess photons are 284, of which 65 are expected from the false alarms of the 86~s of data, and they grow
+to about 680 at $N\ge15$ (figure~\ref{fig:ex-trigger-short}). One window is found, $[-0.02, 0.86]$~s, with
+T90 $=0.86\pm0.05$~s from $-0.01$ to $0.85$~s (catalogue: 0.96~s from $-0.05$~s). In 10--900 keV the
+background is higher: the scan recommends $N=100$ and the T90 is $0.95\pm0.17$~s, with a start error
+three times larger; for short bursts a hard band such as 50--300 keV is preferable.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/ex_trigger_short.pdf}
+\caption{\file{run_trigger.py} on GRB 090510A (Fermi/GBM n6, 50--300 keV, $3\sigma$, $N=15$). Panels as in
+figure~\ref{fig:ex-trigger}; in the scan (bottom right) the circled points are the $N$ that detect the burst.}
+\label{fig:ex-trigger-short}
+\end{figure}
 
 \section{Command-line reference}
 

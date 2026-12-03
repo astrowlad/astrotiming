@@ -5,8 +5,10 @@ with adaptive N-photon light curves (Leone et al. 2025, A&A, arXiv:2506.04014).
 
 1. background: Poisson ML polynomial fit (degree by BIC) on fine bins, with
    iterative clipping of the source, or on --bkg-intervals;
-2. optimal N: smallest N recovering --nopt-frac of the excess photons found in
-   the significant points (scan over --N-grid); proposed to the user;
+2. optimal N: among the N that detect the burst (trial-corrected significance of the
+   most significant histogram bin, step 5), smallest N recovering --nopt-frac of the
+   maximum excess photons net of the background false alarms;
+   scan over --N-grid, proposed to the user;
 3. adaptive light curve r_i = N/dt_i with the k-sigma equal-density Poisson
    interval [eps-(N,k) r_i, eps+(N,k) r_i] (exact, any N and k);
 4. a point is a significant excess when eps- r_i > background in its bin;
@@ -48,8 +50,8 @@ def main(argv=None):
     ap.add_argument("--N-grid",
                     default="3,5,7,10,15,20,30,40,50,70,100,150,200,300,500,700,1000")
     ap.add_argument("--nopt-frac", type=float, default=0.9,
-                    help="optimal N = smallest N recovering this fraction of the "
-                         "maximum excess (default 0.9)")
+                    help="optimal N = smallest N (among those detecting the burst) recovering this fraction of the "
+                         "maximum net excess (default 0.9)")
     ap.add_argument("--yes", action="store_true",
                     help="accept the recommended N without asking")
     ap.add_argument("--dt-def", choices=["contiguous", "paper"], default="contiguous")

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Build the example data set shipped with the package: 3 GRBs (Fermi/GBM,
-Insight-HXMT/HE, INTEGRAL/IBAS) taken from the hand-analysed GRB library.
+Build the example data set shipped with the package: 4 GRBs (Fermi/GBM long and
+short, Insight-HXMT/HE, INTEGRAL/IBAS) taken from the hand-analysed GRB libraries.
 The HXMT burst is among those whose photon counts in the hand-made analysis
 are reproduced within 3% by the package (nominal HE energy calibration).
 
@@ -12,7 +12,10 @@ every other HDU and all header keywords are kept unchanged (a HISTORY card
 records the cut). For each burst a JSON configuration with the parameters of the
 hand-made analysis (t0, T90, band, padding) is written in configs/.
 
-Usage:  python make_examples.py /path/to/New_GRB_library/test_GRB
+The short burst (GRB 090510A) is kept over +-60 s around the burst, enough for the
+background fit of run_trigger.py.
+
+Usage:  python make_examples.py /path/to/New_GRB_library/test_GRB /path/to/short_fermi_grb
 """
 import json
 import os
@@ -39,6 +42,10 @@ BURSTS = [
          t0=348186361.474, t90=(-3.8, 2.8), band="0-1000keV", pad=1.5, inst="INTEGRAL/IBAS",
          note="faint, single CCF peak; t0 = GBM trigger 22:24:55.290 UTC as TT in IJD*86400 s",
          ref=dict(nbin=10, res=1e-3, fit_width=0.1, sigma_ccf=0.031863, lag_std=0.027385)),
+    dict(name="GRB090510A_GBM", folder="bn090510016", files=["glg_tte_n6_bn090510016_v00.fits"],
+         lib="short", t0=263607781.97109, t90=(-0.048, 0.912), band="10-900keV", pad=1.5,
+         inst="Fermi/GBM", note="short, single NaI", margin=60.0,
+         ref=dict(nbin=10, res=1e-3, fit_width=0.05, sigma_ccf=0.019331, lag_std=0.002665)),
 ]
 
 
@@ -80,7 +87,7 @@ def trim(src, dst, lo, hi, f_days=None):
         out.writeto(dst, overwrite=True)
 
 
-def main(lib):
+def main(lib, short_lib=None):
     data_dir = os.path.join(HERE, "data")
     cfg_dir = os.path.join(HERE, "configs")
     os.makedirs(data_dir, exist_ok=True)
@@ -89,14 +96,14 @@ def main(lib):
     for b in BURSTS:
         t90 = b["t90"][1] - b["t90"][0]
         pad = b["pad"] * t90
-        margin = max(t90, 2.0)
+        margin = b.get("margin", max(t90, 2.0))
         lo = b["t0"] + b["t90"][0] - pad - margin
         hi = b["t0"] + b["t90"][1] + pad + margin
         dst_dir = os.path.join(data_dir, b["name"])
         os.makedirs(dst_dir, exist_ok=True)
         files = []
         for fn in b["files"]:
-            src = os.path.join(lib, b["folder"], fn)
+            src = os.path.join(short_lib if b.get("lib") == "short" else lib, b["folder"], fn)
             stem, ext = os.path.splitext(fn)
             dst = os.path.join(dst_dir, f"{stem}_trim{ext}")
             trim(src, dst, lo, hi)
@@ -116,6 +123,6 @@ def main(lib):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
+    if len(sys.argv) not in (2, 3):
         sys.exit(__doc__)
-    main(sys.argv[1])
+    main(*sys.argv[1:])
