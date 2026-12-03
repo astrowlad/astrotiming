@@ -1,0 +1,72 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below, together with the paper describing the method (Leone et al. 2025, A&A)."
+type: software
+title: "astrotiming: time lags, burst trigger and T90 from photon event files"
+abstract: >-
+  Time lags and variability time scales from photon event files of high-energy
+  instruments (Fermi/GBM and LAT, INTEGRAL, Insight-HXMT, XMM-Newton, NICER,
+  NuSTAR, HERMES, GRID, ...), for transient and persistent sources, with adaptive
+  N-photon light curves, cross-correlation functions and Monte Carlo errors
+  (MDP/DP). It also includes a burst trigger and T90 estimate based on the exact
+  Poisson confidence intervals of the adaptive light curves.
+authors:
+  - family-names: Leone
+    given-names: Wladimiro
+    affiliation: "Department of Physics, University of Trento, Italy"
+    # orcid: "https://orcid.org/0000-0000-0000-0000"
+version: 3.0.0
+date-released: "2026-12-03"
+doi: 10.5281/zenodo.24785143
+license: MIT
+repository-code: "https://github.com/astrowlad/astrotiming"
+keywords:
+  - gamma-ray bursts
+  - time lags
+  - cross-correlation
+  - adaptive binning
+  - X-ray timing
+  - burst trigger
+  - T90
+references:
+  - type: article
+    title: "Time domain astrophysics with transient sources. Delay estimate via Cross Correlation Function techniques"
+    authors:
+      - family-names: Leone
+        given-names: W.
+      - family-names: Burderi
+        given-names: L.
+      - family-names: di Salvo
+        given-names: T.
+      - family-names: Anitra
+        given-names: A.
+      - family-names: Sanna
+        given-names: A.
+      - family-names: Riggio
+        given-names: A.
+      - family-names: Iaria
+        given-names: R.
+      - family-names: Fiore
+        given-names: F.
+      - family-names: Longo
+        given-names: F.
+      - family-names: Ďurišková
+        given-names: M.
+      - family-names: Tsvetkova
+        given-names: A.
+      - family-names: Maraventano
+        given-names: C.
+      - family-names: Miceli
+        given-names: C.
+    journal: "Astronomy & Astrophysics"
+    volume: 701
+    start: A50
+    year: 2025
+    month: 9
+    doi: 10.1051/0004-6361/202453054
+    identifiers:
+      - type: doi
+        value: 10.1051/0004-6361/202453054
+        description: "A&A 701, A50 (2025)"
+      - type: other
+        value: "arXiv:2506.04014"
+        description: "arXiv version"
