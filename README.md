@@ -1,5 +1,7 @@
 # delays v3
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24785143.svg)](https://doi.org/10.5281/zenodo.24785143)
+
 Time lags and variability time scales from photon event files of high-energy instruments
 (Fermi/GBM and LAT, INTEGRAL, Insight-HXMT, XMM-Newton, NICER, NuSTAR, Swift/XRT, ...), for
 gamma-ray bursts and persistent sources.
@@ -23,7 +25,7 @@ Where to go next:
 | **[Tutorial](TUTORIAL.md)** | a complete analysis on the example data, step by step: start here |
 | **[Manual](manual/Manual.pdf)** | the method, every option, every output file (source `manual/main.tex`) |
 | **[Examples](examples/README.md)** | the four bursts shipped with the package and their hand-made analyses |
-| **[License](LICENSE)** | MIT; how to cite: [CITATION.cff](CITATION.cff) |
+| **[License](LICENSE)** | MIT; how to cite: [CITATION.cff](CITATION.cff), DOI [10.5281/zenodo.24785143](https://doi.org/10.5281/zenodo.24785143) (all versions; each release has its own DOI on Zenodo) |
 
 ## Install
 
