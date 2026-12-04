@@ -15,6 +15,7 @@ manual/*.fdb_latexmk
 # ml_train: only the feature table is versioned (needed to retrain)
 ml_train/data/*
 !ml_train/data/dataset.csv
+!ml_train/data/dataset_short.csv
 ml_train/model.json
 .pytest_cache/
 GRB_data/

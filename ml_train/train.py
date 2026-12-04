@@ -89,11 +89,18 @@ def main():
     ap.add_argument("-o", "--out", default="model.json")
     ap.add_argument("--alpha", type=float, default=3.0)
     ap.add_argument("--pred-out", default=None)
+    ap.add_argument("--t90-min", type=float, help="only bursts with T90 >= this (s), e.g. 2 for the long model")
+    ap.add_argument("--t90-max", type=float, help="only bursts with T90 < this (s)")
     ap.add_argument("--model-out", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..",
                                                          "delays", "models", "learned_fit.pkl"))
     a = ap.parse_args()
     d = pd.read_csv(a.dataset)
-    d = d[(d["status"] == "ok") & ~d["fw_full"].astype(bool)].reset_index(drop=True)
+    d = d[(d["status"] == "ok") & ~d["fw_full"].astype(bool)]
+    if a.t90_min is not None:
+        d = d[d["ref_t90"] >= a.t90_min]
+    if a.t90_max is not None:
+        d = d[d["ref_t90"] < a.t90_max]
+    d = d.reset_index(drop=True)
     groups = d["grb"].to_numpy()
     print(f"{len(d)} analyses, {d['grb'].nunique()} GRBs used for training")
     model = {}

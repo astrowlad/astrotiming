@@ -64,6 +64,7 @@
 \setlist{itemsep=2pt,topsep=4pt,leftmargin=1.4em}
 \setlength{\parindent}{0pt}
 \setlength{\parskip}{0.55em}
+\setlength{\emergencystretch}{3em}
 \captionsetup{font=small,labelfont={bf,color=accent},labelsep=period}
 
 % ---------------------------------------------------------------- macros
@@ -144,8 +145,9 @@ Single lag & between two fixed energy bands \\
 Lag--energy & each band against a reference band \\
 Lag--time & in \opt{--tstep} slices or in Good Time Intervals \\
 Lag$(E,t)$ & both at once, with a 2D map \\
-Variability & \sccf{} for every analysis, auto-correlation and two-detector delays \\
-Trigger & burst detection and burst window at any $k\sigma$ (\file{run_trigger.py})
+Auto-calibration & \sccf{} (variability) of one band split into two halves; is a structure real? \\
+Trigger & burst detection, burst window and T90 at any $k\sigma$ (\file{run_trigger.py}) \\
+Batch & the same analysis on every burst of a folder, one table (\file{run_batch.py})
 \end{tabularx}
 \end{tcolorbox}
 
@@ -164,39 +166,69 @@ Trigger & burst detection and burst window at any $k\sigma$ (\file{run_trigger.p
 \textsc{delays v3} measures time lags and variability time scales between energy bands, or between
 detectors, directly from FITS event files. It handles transients with a known duration (gamma-ray bursts,
 bursts, flares) and persistent sources observed in Good Time Intervals (GTIs).
-
-It is a single command-line tool. In one run it reads the event files, selects energies and time windows,
+It is a command-line tool. In one run it reads the event files, selects energies and time windows,
 builds the light curves, cross-correlates them and estimates the errors, with no intermediate files.
+Three scripts are run from the root of the repository:
+
+\begin{center}
+\begin{tabularx}{\linewidth}{@{}P{3.3cm}L@{}}
+\toprule
+Script & What it does \\
+\midrule
+\file{run_delays.py} & one analysis: lags, auto-calibration, variability \\
+\file{run_batch.py} & the same analysis on every burst of a folder, one table at the end (section~\ref{sec:batch}) \\
+\file{run_trigger.py} & burst detection, burst window and T90 (section~\ref{sec:trigger}) \\
+\bottomrule
+\end{tabularx}
+\end{center}
 
 The method in one line: \emph{adaptive light curves of $N$ photons per bin, cross-correlation function
-(CCF), Gaussian fit of the CCF peak, Monte Carlo errors}.
+(CCF), Gaussian fit of the CCF peak, Monte Carlo errors}. The \emph{auto-calibration} of one band (its
+photons split at random into two independent halves, which are cross-correlated) gives the variability
+time scale \sccf{} and tells whether a burst, or a structure inside it, is really present in the data
+(section~\ref{sec:presence}).
+
+This manual describes the method, every option and every output file. \file{TUTORIAL.md}, in the root of
+the repository, is a step-by-step tour of the same analyses on the example data.
 
 \subsection{Requirements}
 
-Python~3 with \file{numpy}, \file{scipy}, \file{astropy} and \file{matplotlib}; \file{scikit-learn} for
-\opt{--fit learned} and \file{pandas} to retrain the learned model
-(\file{pip install -r requirements.txt}). Nothing to install: the package runs from the command line,
-from the root of the repository.
+Python~3 with \file{numpy}, \file{scipy}, \file{astropy}, \file{matplotlib} and \file{scikit-learn};
+\file{pandas} only to retrain the learned models. Nothing to build: the scripts are run from the root of
+the repository.
 
 \begin{cmd}
-python run_delays.py --files-a <event file(s)> [options]
-python run_delays.py --help        # every option
+git clone <repository-url> delays
+cd delays
+pip install -r requirements.txt
+python3 run_delays.py --help        # every option, with its default
 \end{cmd}
 
 \subsection{A first run}
 
-The lag between the hard and soft emission of GRB~090902B in one Fermi/GBM detector, with the T90 read
-from the burst catalogue:
+All the commands of this manual are run from the root of the repository. Those that use the data in
+\file{examples/} (section~\ref{sec:examples}) work as written; those that need your own files are marked
+\emph{template}. The auto-calibration of a long GRB seen by one Fermi/GBM detector, with $N$, the CCF
+resolution and the fit window chosen by the learned model (section~\ref{sec:learned}):
 
 \begin{cmd}
-python run_delays.py \
-    --files-a fits_data/glg_tte_n1_bn090902462_v00.fit \
-    --grb 090902462 \
-    --mode simple --band-a 100-900keV --band-b 8-50keV
+python3 run_delays.py --config examples/configs/GRB140508A_GBM.json \
+    --fit learned --seed 1 --outdir products_v3/examples/GRB140508A
 \end{cmd}
 
-The terminal prints the lag with its error, the variability \sccf{} and who arrives first; results and
-plots go to \file{products_v3/<data folder>/<object>/<mode>_<bands>/} (section~\ref{sec:outputs}).
+The run takes one to three minutes. The terminal prints the parameters chosen, the lag with its error
+(compatible with zero, as it must be in an auto-calibration) and the variability \sccf; the output folder
+contains the burst report (\file{report.txt}: counts, background, S/N, lag, \sccf, section~\ref{sec:report}),
+the diagnostic plot (\file{pairs/}) and the tables (section~\ref{sec:outputs}). The spectral lag between a hard
+and a soft band of the same burst:
+
+\begin{cmd}
+python3 run_delays.py --config examples/configs/GRB140508A_GBM.json \
+    --mode simple --band-a 100-1000keV --band-b 10-50keV \
+    --nbin 60 --res 0.001 --seed 1 --outdir products_v3/examples/GRB140508A_lag
+\end{cmd}
+
+$\tau<0$: the hard photons arrive about 0.1~s before the soft ones (section~\ref{sec:ex-twobands}).
 
 \subsection{Package layout}
 
@@ -205,7 +237,8 @@ plots go to \file{products_v3/<data folder>/<object>/<mode>_<bands>/} (section~\
 \toprule
 File & Content \\
 \midrule
-\file{run_delays.py} & command-line interface \\
+\file{run_delays.py} & command-line interface of one analysis \\
+\file{run_batch.py} & many bursts in one go (section~\ref{sec:batch}) \\
 \file{run_trigger.py} & burst trigger and burst window (section~\ref{sec:trigger}) \\
 \file{delays/io.py} & universal FITS reader, energy calibration, bands, $t_0$, regions \\
 \file{delays/gti.py} & GTI operations (merge, intersect, complement) \\
@@ -217,7 +250,15 @@ File & Content \\
 \file{delays/pipeline.py} & modes, windows $\times$ bands, outputs \\
 \file{delays/plotting.py} & diagnostic and summary plots \\
 \file{delays/trigger.py} & Poisson intervals, background, trigger, burst windows \\
-\file{tests/} & equivalence tests and synthetic event files with known lags \\
+\file{delays/report.py} & burst report: counts, background, S/N, lag and \sccf{} (section~\ref{sec:report}) \\
+\file{delays/interactive.py} & parameters chosen by hand on a live preview (section~\ref{sec:manual}) \\
+\file{delays/peakml.py} & machine-learning recognition of the CCF peak (section~\ref{sec:ml}) \\
+\file{delays/learned.py} & \opt{--fit learned}; models in \file{delays/models/}: \file{learned_fit_short.pkl}, \file{learned_fit_long.pkl}, \file{learned_fit.pkl} (section~\ref{sec:learned}) \\
+\file{delays/nbinscan.py} & \opt{--nbin-scan}: \sccf{} as a function of the photons per bin \\
+\file{delays/data/} & Fermi/GBM T90 catalogue, calibration files \\
+\file{ml_train/} & scripts that rebuild the learned models, including \file{build_short_dataset.py} \\
+\file{examples/} & four bursts with their configurations and hand-made results (section~\ref{sec:examples}) \\
+\file{tests/} & tests (\file{python3 -m pytest tests/}), synthetic event files with known lags, delay injection \\
 \bottomrule
 \end{tabularx}
 \end{center}
@@ -246,7 +287,7 @@ the same in every mode.
   \node[box, below=1.35cm of lc] (ccf) {\textbf{CCF}\\[-1pt]{\scriptsize classic or pearson}};
   \node[hot, left=0.55cm of ccf] (fit) {\textbf{Gaussian fits}\\[-1pt]{\scriptsize lag $\tau$ and \sccf}};
   \node[box, left=0.55cm of fit] (mc) {\textbf{Monte Carlo}\\[-1pt]{\scriptsize MDP or DP, $\times$\,nsim}};
-  \node[hot, left=0.55cm of mc] (out) {\textbf{Results}\\[-1pt]{\scriptsize mean $\pm$ std, plots}};
+  \node[hot, left=0.55cm of mc] (out) {\textbf{Results}\\[-1pt]{\scriptsize Gaussian + KS test, plots}};
   \draw[arr] (fits) -- (sel);
   \draw[arr] (sel) -- (win);
   \draw[arr] (win) -- (lc);
@@ -325,19 +366,28 @@ made in a window around the peak (figure~\ref{fig:ccf}): the \textbf{lag} is $\t
         their CCF maxima give a centre and a half-width of $2\sigma$ of their distribution;
   \item \opt{ml} (default when A and B are the same band: auto-correlation, spatial delays): the main
         peak is recognised by machine learning (section~\ref{sec:ml});
-  \item \opt{manual}: interactive. For every analysis a window shows the light curves, the mean CCF,
-        its smoothed version and the peak proposed by \opt{ml}; you then type the centre and the fit
-        width at the keyboard (Enter accepts the proposed value). \opt{--center-fit} and
-        \opt{--fit-width} only set the proposed values. Without a display the preview is saved in
-        \file{manual_preview/};
+  \item \opt{manual}: with \opt{--fit-width W} (and \opt{--center-fit C} between different bands) the
+        window is $C\pm W$ and nothing is asked. Without \opt{--fit-width} the window is chosen by hand,
+        for every analysis, on a live preview of the light curves and of the mean CCF
+        (section~\ref{sec:manual});
   \item \opt{maximum}: the lag of the CCF maximum, no fit and no \sccf{} (used automatically when a band
         has a single photon);
   \item \opt{learned} (auto-correlations only): the number of photons per bin, the CCF resolution and the
-        fit width are predicted by models trained on hand-tuned analyses (section~\ref{sec:learned}).
+        fit width are predicted by models trained on GRBs analysed by hand, one for short and one for long
+        bursts (section~\ref{sec:learned}).
 \end{itemize}
 
 In an auto-correlation the fit window is always centred on zero, whatever the mode; in the interactive
 mode only the fit width is asked.
+
+With \opt{--sigma-width K} \sccf{} is fitted in its own window, of half-width $K$ times the $\sigma$ of the
+Gaussian fitted to the mean CCF (iterated), while the lag keeps the \opt{--fit} window; without it \sccf{}
+comes from the lag window. With \opt{--sigma-width}, \opt{--sigma-boot B} gives the Monte Carlo noise of
+the width of the mean CCF from $B$ bootstrap resamplings of the realizations (which share the photons,
+so this is not the statistical error), and \opt{--sigma-pboot B} its statistical error from $B$ photon
+half-samples (half of the photons without replacement, $N$ halved; \opt{--sigma-pboot-splits M}
+realizations averaged in each, default \opt{--n-pilot}). The results are in the \file{sigma_*} columns of
+\file{lags.csv}.
 
 The search is limited to $|\tau|\le$ \opt{--max-lag} (default: the core length). For a Gaussian pulse of
 width $\sigma_p$ the auto-correlation peak has $\sigma\simeq\sqrt{2}\,\sigma_p$.
@@ -351,18 +401,13 @@ light curves, so only the lag is computed, unless you ask for it with \opt{--var
 \begin{warn}[Window and \sccf]
 \sccf{} is well measured only when the fit window covers the CCF peak. The \opt{auto} window reflects the
 scatter of the lag, which for bright sources is much narrower than the peak: the lag is fine, but the
-Gaussian width is poorly constrained. For variability use \opt{ml} or \opt{manual}.
+Gaussian width is poorly constrained. For variability use \opt{ml}, \opt{learned} or \opt{manual}.
 \end{warn}
 
 A fitted width is kept only where it is measurable, between one grid step (\opt{res}) and the fit
 half-width: narrower, the Gaussian is a single point; wider, only the top of the peak is inside the window.
 The fraction kept is reported as \file{var_frac_resolved}, and the run warns when it is below 50\%.
-The Monte Carlo \sccf{} distribution uses all the resolved realizations; no interval is selected by default.
-As for the lags, a main population is selected only when one bin of the histogram of all the values
-(Sturges binning) holds more counts than all the other bins together: that bin is then plotted
-with finer bins (with an inset of all the values), and the values outside it, if at least 10\% of the
-realizations, are reported as a secondary population (median, 16--84\% range, fraction), which may be a
-second variability scale or failed fits.
+The resolved values are summarised with the rule of section~\ref{sec:mc-summary}.
 
 The \sccf{} distribution is usually asymmetric (bounded below by the grid step, with a tail towards large
 widths), so it is fitted by maximum likelihood with an asymmetric (two-piece) Gaussian,
@@ -429,8 +474,27 @@ $\mu$ and the variability \sccf.}
 
 \subsubsection{Parameters learned from hand-tuned analyses}\label{sec:learned}
 
-\opt{--fit learned} reproduces the choices made by hand on a library of about 160 GRBs (GBM and
-\textit{Insight}-HXMT auto-correlations, MDP splits). For each analysis the training set holds the chosen
+\opt{--fit learned} reproduces the choices made by hand in GRB auto-correlations (MDP splits). Three
+models are shipped in \file{delays/models/} and chosen with \opt{--learned-model}:
+
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{@{}P{1.6cm}P{3.6cm}L@{}}
+\toprule
+Model & File & Trained on \\
+\midrule
+\opt{short} & \file{learned_fit_short.pkl} & 100 short GRBs analysed by hand with \file{run_batch.py} and manual parameters (\file{ml_train/data/dataset_short.csv}, built by \file{ml_train/build_short_dataset.py}) \\
+\opt{long} & \file{learned_fit_long.pkl} & the library of GRBs analysed by hand (GBM and \textit{Insight}-HXMT), restricted to T90 $\ge2$~s \\
+\opt{all} & \file{learned_fit.pkl} & the whole library (the earlier single model) \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+With \opt{--learned-model auto} (default) the \opt{short} model is used when the catalogue T90 (or the
+trigger T90, section~\ref{sec:trigger-run-delays}) is below 2~s, the \opt{long} one otherwise; the run
+prints the model and the parameters chosen, and \file{lags.csv} records the model in \file{learned_model}.
+
+For each analysis the training set holds the chosen
 number of photons per bin $N$, the CCF resolution and the fit width (the whole CCF when it was set to
 999), and features of the burst computed exactly as the package does: photons in the T90 and in the
 padding, background rate, signal-to-noise ratio, minimum variability time scale at $N=10,50,200$, and the
@@ -443,19 +507,36 @@ predicted $N$ and resolution. $N$ is rounded to a usual value, the resolution to
 hand-made analyses), the Gaussian is centred on zero. Values given with \opt{--nbin} or \opt{--res} take
 precedence.
 
-In a cross-validation grouped by GRB (each burst predicted by a model that never saw it), the predicted fit
-width is within a factor 2 of the hand-chosen one in 62\% of the analyses and within a factor 3 in 83\%
-(median factor 1.8), against 14\% and 26\% for the \opt{ml} window. $N$ is within a factor 2 in 64\% of the
-cases; the resolution is the hand-chosen power of ten in 65\% and never off by more than one decade. The model is a help, not a replacement: check the diagnostic plot,
-and use \opt{manual} when the window does not follow the peak.
+In a cross-validation grouped by GRB (each burst predicted by a model that never saw it):
 
-The scripts in \file{ml_train/} rebuild the model: \file{build_index.py} collects the hand-tuned analyses
-(\file{no_sim_split} results, \file{archive} and \file{old_version} folders are excluded; the most recent
-version of each analysis is kept), \file{build_dataset.py} computes the features from the saved photon lists (the two
-\file{splitted..._t0=abs} halves, which are in the time system of the FITS files, whereas some full lists
-are shifted by $+0.5$~s; a random half of the photons for the analyses made with half of them, folders
-\file{0.5n...})
-and \file{train.py} runs the cross-validation and writes \file{delays/models/learned_fit.pkl}.
+\begin{itemize}
+  \item \textbf{short model}: the predicted fit width is off from the hand-chosen one by a median factor
+        1.52, and within a factor 2 in 77\% of the bursts; $N$ by a median factor 1.31, within a factor
+        1.5 in 64\%; the resolution is always 0.001~s, as in the hand-made analyses;
+  \item \textbf{long model}: the fit width is within a factor 2 of the hand-chosen one in 61\% of the
+        analyses, $N$ in about 54\%;
+  \item \textbf{whole-library model} (\opt{all}): fit width within a factor 2 in 62\% of the analyses and
+        within a factor 3 in 83\% (median factor 1.8), against 14\% and 26\% for the \opt{ml} window; $N$
+        within a factor 2 in 64\%; the resolution is the hand-chosen power of ten in 65\% and never off by
+        more than one decade.
+\end{itemize}
+
+On the short GRB 090510A of the examples the short model chooses $N=10$, resolution 0.001~s and fit
+half-width 0.057~s, against $N=10$, 0.001~s and 0.05~s chosen by hand, and gives the same \sccf{}
+(section~\ref{sec:ex-results}). The models are a help, not a replacement: check the diagnostic plot, and
+choose the parameters by hand (section~\ref{sec:manual}) when the window does not follow the peak.
+
+The scripts in \file{ml_train/} rebuild the models: \file{build_index.py} and \file{build_dataset.py}
+collect the hand-tuned analyses of the library and compute their features from the saved photon lists;
+\file{build_short_dataset.py} does the same for a batch analysed by hand with \file{run_batch.py}
+(manual parameters, section~\ref{sec:batch}), from the choices saved in
+\file{<batch>/manual_params/<burst>.json}:
+\begin{cmd}
+# template: <batch folder> is a batch of your own analysed with manual parameters
+python3 ml_train/build_short_dataset.py <batch folder> -o ml_train/data/dataset_short.csv --jobs 6
+\end{cmd}
+\file{train.py} runs the cross-validation and writes the model; \opt{--t90-min} and \opt{--t90-max}
+restrict the training to a T90 range (e.g.\ \opt{--t90-min 2} for the long model).
 
 \subsection{Monte Carlo errors}
 
@@ -470,12 +551,44 @@ The analysis is repeated on \opt{--nsim} realisations (default 1000); each reali
   \item \opt{auto} (default): MDP if both series have more than 9 photons, otherwise DP.
 \end{itemize}
 
-Each distribution uses all the realizations: the lag is their mean and the lag error their standard
-deviation. No interval is selected by default. Only when one bin of the histogram of all the values over
-their full range (Sturges binning, $\simeq\log_2 n+1$ bins) holds more counts than all the other bins
-together, that bin is taken as the main population and the rest, if at least 10\%, is reported as a
-secondary population. \sccf{} follows the same rule and is then fitted with an asymmetric Gaussian
-(Section~\ref{sec:variability}).
+\subsubsection{How the Monte Carlo distributions are summarised}\label{sec:mc-summary}
+
+The distributions of the lags and of the (resolved) \sccf{} values are summarised with the same rule:
+
+\begin{enumerate}
+  \item a Gaussian is fitted to \textbf{all} the values: \textbf{symmetric for the lags} (lag = centre,
+        error = $\sigma$, so \file{lag_err_lo} = \file{lag_err_hi}), \textbf{asymmetric} (two-piece,
+        section~\ref{sec:variability}) \textbf{for \sccf}, whose distribution is bounded below (peak, lower
+        and upper errors);
+  \item the fit is accepted if the Kolmogorov--Smirnov test gives $p>$ \opt{--ks-p} (default 0.01);
+  \item only if it is rejected: if one bin of the histogram of all the values over their full range
+        (Sturges binning, $\simeq\log_2 n+1$ bins) holds more values than all the other bins together, that
+        bin is the main population (mean $\pm$ standard deviation), and the values outside it, if at least
+        10\% of the realizations, are reported as a secondary population (\file{mc2_*} for the lags,
+        \file{var2_*} for \sccf: median, 16--84\% range, fraction), which may be a second variability scale
+        or failed fits; otherwise, mean $\pm$ standard deviation of all the values.
+\end{enumerate}
+
+\file{lags.csv} and \file{report.txt} say which case applied: \file{mc_estimator} and \file{var_estimator}
+are \file{fit}, \file{bin} or \file{all}; \file{mc_ks_p}, \file{var_ks_p} are the KS $p$-values of the
+estimator used and \file{mc_ks_p_all}, \file{var_ks_p_all} those of the Gaussian fit of all the values.
+The diagnostic plot shows both histograms with the fitted curves (for a dominant bin, that bin with finer
+bins and an inset of all the values).
+
+The model of the \sccf{} distribution is chosen with \opt{--sigma-dist}:
+\begin{itemize}
+  \item \opt{splitnormal} (default): the asymmetric Gaussian with the KS rule above;
+  \item \opt{splitconst}: asymmetric Gaussian plus a constant, fitted by unbinned maximum likelihood to
+        all the values in [\opt{res}, fit half-width]; the constant absorbs the realizations whose fit did
+        not follow the peak;
+  \item \opt{logsplit}: asymmetric Gaussian of $\log\sccf$ (for long right tails), same KS rule,
+        $\sccf=\exp(\mathrm{peak})$; the estimators are then \file{logfit}, \file{logbin}, \file{logall}.
+\end{itemize}
+
+On the example bursts the Gaussian fit of the lags is always accepted; the asymmetric Gaussian of \sccf{}
+is accepted for the three long bursts and rejected for the short GRB 090510A (KS $p\sim10^{-13}$), whose
+\sccf{} is then the mean and standard deviation of the main population or of all the values
+(section~\ref{sec:examples}).
 
 \subsection{Sign convention}
 
@@ -517,7 +630,18 @@ any other & \file{ENERGY}, or \file{PI}/\file{PHA} + \file{EBOUNDS} & otherwise 
 \end{center}
 
 Plain-text files with one column of arrival times (and optionally a second column with energies in keV)
-are accepted too.
+are accepted too. Files with several numbered event extensions (\file{EVENTS0}\ldots\file{EVENTSn}, e.g.\
+the readout channels of a GRID detector) are merged; \opt{--spike-filter} removes noise bursts confined to
+one channel (\opt{auto}: on for GRID).
+
+\textbf{Binned light curves.} FITS light curves (a table with \file{TIME} and \file{COUNTS} or \file{RATE},
+e.g.\ INTEGRAL SPI-ACS) are recognised automatically; ASCII light curves (columns time, counts and
+optionally bin width; \texttt{\#~KEY = value} comment lines give \file{MJDREF}, \file{TIMESYS},
+\file{TIMEUNIT}, \file{TIMEDEL}, \file{TIMEPIXR}, \file{TRIGTIME}) are read with \opt{--binned a}, \opt{b}
+or \opt{ab} (the series given as light curves). The counts of each bin become pseudo-photons spread
+uniformly in the bin, so the rest of the analysis is unchanged; there is no energy information and the
+band is ignored. \opt{--timepixr} gives the position of \file{TIME} in the bin (0 = start, 0.5 = centre;
+default from the header, else 0).
 
 \subsection{Energies and bands}
 
@@ -531,10 +655,11 @@ if the whole channel falls inside the band. For continuous energies the event en
 
 All times on the command line and in the outputs are seconds from $t_0$. By default $t_0$ is the
 \file{TRIGTIME} found in any file of A or B, so a LAT file paired with a GBM file uses the GBM trigger;
-without a trigger, the start of the first GTI. Use \opt{--t0} with \opt{trigger}, \opt{tstart} or a MET
-value to force it. With \opt{--t0-file} the trigger is read from another file, for example the GBM trigger for an Insight-HXMT burst, so that the T90 from the GBM catalogue applies directly.
+without it, the catalogue trigger of the GRB given with \opt{--grb}, else the start of the first GTI. Use
+\opt{--t0} with \opt{trigger}, \opt{tstart}, a MET value or a UTC date (e.g.\ \opt{2023-07-03T22:53:07.384})
+to force it. With \opt{--t0-file} the trigger is read from another file, for example the GBM trigger for an Insight-HXMT burst, so that the T90 from the GBM catalogue applies directly.
 
-\subsection{Several files, several missions}
+\subsection{Several files, several missions}\label{sec:files}
 
 \begin{itemize}
   \item \opt{--files-a} and \opt{--files-b} accept several files, merged into one series (for example two
@@ -542,6 +667,10 @@ value to force it. With \opt{--t0-file} the trigger is read from another file, f
   \item Without \opt{--files-b}, series B comes from the same files as A.
   \item Files from different missions are brought to the time system of the first A file through
         \file{MJDREF}, with a warning.
+  \item \opt{--shift-b S} moves series B earlier by $S$ seconds before the analysis and adds $S$ back to
+        the lags. It is meant for detectors on spacecraft far apart, with delays of hundreds of seconds:
+        give the expected $t_B-t_A$, and the CCF measures only the residual (column \file{shift_b} of
+        \file{lags.csv}).
 \end{itemize}
 
 \subsection{GTIs and spatial selection}
@@ -596,7 +725,7 @@ Mode & Correlates & Needs & Summary plots \\
 One lag between two fixed bands. With one window you get one number. With several windows (the GTIs of a
 persistent source) you get one lag per window and their weighted mean.
 
-\subsection{energy}
+\subsection{energy}\label{sec:mode-energy}
 
 Each band in \opt{--bands} is correlated with a reference, giving the lag--energy spectrum. The reference is
 either:
@@ -628,15 +757,19 @@ against time and energy (figure~\ref{fig:map}).
 
 \subsection{autocorr: auto-correlation}
 
-One band of one series. At every Monte Carlo iteration its photons are split at random into two disjoint
-halves, and the two halves are correlated. The lag should be zero and serves as a check of systematics; the
-useful output is \sccf, the variability time scale. With DP, two independent simulations of the same curve
-are correlated. It works with \opt{--tstep} and inside GTIs.
+The auto-calibration of one band of one series. At every Monte Carlo iteration its photons are split at
+random into two disjoint halves, and the two halves are correlated. The two halves are independent Poisson
+samples of the same light curve: the lag must be zero and serves as a check of systematics; the width of
+the CCF peak, \sccf, is the variability time scale; and whether a common peak appears at all tells whether
+a structure is really present in the data (section~\ref{sec:presence}). With DP, two independent
+simulations of the same curve are correlated. It works with \opt{--tstep} and inside GTIs.
 
 \subsection{Spatial delays: two detectors}
 
 Use \opt{simple} or \opt{time} with \opt{--files-a} and \opt{--files-b} pointing at two detectors and the
-same band for A and B. You get the delay between the detectors and \sccf.
+same band for A and B. You get the delay between the detectors and \sccf. In the energy modes
+\opt{--ref-band same} correlates each band of A with the same band of B (delay between detectors as a
+function of energy). For detectors on spacecraft far apart use \opt{--shift-b} (section~\ref{sec:files}).
 
 % =============================================================================
 \section{Transient and persistent sources}
@@ -691,6 +824,20 @@ sides (\opt{transient}, default), or strictly inside the GTIs (\opt{persistent})
         working directory, otherwise the Fermi/GBM burst catalogue shipped in \file{delays/data/}, or the file
         given with \opt{--t90-catalog}) for the GRB named in the
         \file{OBJECT} keyword or in the \file{bnYYMMDDfff} part of the file name (or \opt{--grb}).
+  \item With \opt{--t90-source trigger} the catalogue is not used: the burst is found by the trigger of
+        section~\ref{sec:trigger} on the photons of series A (in \opt{--trigger-band}, all energies by
+        default) and the core is $[T_{90,\mathrm{start}}, T_{90,\mathrm{stop}}]$ measured from the
+        background-subtracted cumulative counts (section~\ref{sec:trigger-t90}), or the whole trigger
+        window with \opt{--trigger-core window}. \opt{--tstart}/\opt{--tstop}, when given, still take
+        precedence. T90, its errors, the trigger window, $N$ and the band are printed and written to
+        \file{report.txt}/\file{report.json}; the default output folder gets the suffix \file{_t90trigger}
+        (\file{_trigwindow}). Example in section~\ref{sec:trigger-run-delays}.
+  \item \opt{--t90-widen} widens the core by half the T90 error on each side,
+        $[T_{90,\mathrm{start}}-\epsilon/2,\ T_{90,\mathrm{stop}}+\epsilon/2]$ (with the trigger, half the start
+        and stop errors); the default output folder gets the suffix \file{_t90widen}.
+  \item \opt{--tstart manual --tstop manual} choose the core by hand on the light curve, starting from the
+        catalogue (or trigger) T90 (section~\ref{sec:manual}); the default output folder gets the suffix
+        \file{_coremanual}.
   \item The light curve covers $[T_\mathrm{start}-fT,\ T_\mathrm{stop}+fT]$ with $T=T_\mathrm{stop}-T_\mathrm{start}$
         and $f=$ \opt{--pad-factor} (default 1).
   \item With \opt{--tstep S} the core is cut into slices of $S$ seconds; each slice gets its own padding of
@@ -737,6 +884,68 @@ rather than the mean.
 \end{tip}
 
 % =============================================================================
+\section{Parameters chosen by hand}\label{sec:manual}
+
+The automatic choices (\opt{--fit ml}, \opt{auto}, \opt{learned}) are a help, not a replacement. Any of
+\opt{--nbin}, \opt{--nbin-a}, \opt{--nbin-b}, \opt{--res}, \opt{--sigma-width}, \opt{--tstart},
+\opt{--tstop} can be given as the word \opt{manual}, and \opt{--fit manual} without \opt{--fit-width}
+asks the fit window: these parameters are then chosen on a live preview, one analysis at a time, in the
+terminal. On the example short burst:
+
+\begin{cmd}
+python3 run_delays.py --config examples/configs/GRB090510A_GBM.json \
+    --tstart manual --tstop manual --nbin manual --fit manual \
+    --res 0.001 --seed 1 --outdir products_v3/examples/GRB090510A_manual
+\end{cmd}
+
+\begin{enumerate}
+  \item \textbf{Core window} (\opt{--tstart manual} and/or \opt{--tstop manual}). A figure opens with the
+        light curve of series A: the context on top and a zoom below, the catalogue T90 (or the trigger T90
+        with \opt{--t90-source trigger}) dashed, the current core in orange and its padding
+        (figure~\ref{fig:manual-core}). Answer \opt{yes} to accept it, or \opt{not} to type T start and
+        T stop (Enter keeps the value shown); the figure is redrawn after every value. Without a T90 the
+        starting core is $[0, 10]$~s.
+  \item \textbf{Analysis parameters} (\opt{--nbin}, \opt{--nbin-a}, \opt{--nbin-b}, \opt{--res},
+        \opt{--sigma-width manual}, \opt{--fit manual}). For each analysis the figure shows the light
+        curves of the two halves and the mean CCF of 100 realizations (\opt{--n-pilot}) with the fit window
+        and the fitted Gaussians (figure~\ref{fig:manual-preview}). \opt{not} asks every manual parameter
+        again, and each value entered updates the same open figure at once; \opt{yes} accepts them and the
+        next analysis (or the run) starts.
+\end{enumerate}
+
+Every step is also saved as an image in \file{<outdir>/manual_preview/}: \file{core_XX.png} for the core
+window, \file{preview_<analysis>_<step>.png} for the parameters. Without a display only the images are
+written, and you answer looking at them. Without a terminal (e.g.\ a job in the background) the run stops
+with an error, except for \opt{--fit manual} with \opt{--fit-width} given, which asks nothing.
+
+\begin{itemize}
+  \item \opt{--manual-params FILE}: if \file{FILE} exists, the choices of every analysis (core window
+        included) are read from it and nothing is asked; otherwise they are asked and saved to it. The same
+        command can thus be repeated, e.g.\ with more realizations, without answering again.
+  \item \opt{--manual-only}: stop after the choices (saved with \opt{--manual-params}), without running.
+  \item Manual parameters cannot be combined with \opt{--nbin-scan} or \opt{--nbin-snr}.
+  \item In a batch (section~\ref{sec:batch}) all the choices are made first, one burst at a time, then the
+        analyses run in parallel.
+\end{itemize}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.8\linewidth]{figures/manual_core_window.png}
+\caption{Choice of the core window (\opt{--tstart manual --tstop manual}) on GRB 090510A: light curve of
+series A (top: context; bottom: zoom), catalogue T90 (dashed), core (orange) and padding.}
+\label{fig:manual-core}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.8\linewidth]{figures/manual_preview.png}
+\caption{Preview of the analysis parameters (\opt{--nbin manual --fit manual}): light curves of the two
+halves and mean CCF of 100 realizations with the fit window and the fitted Gaussians. It is updated after
+every value entered.}
+\label{fig:manual-preview}
+\end{figure}
+
+% =============================================================================
 \section{Example data}\label{sec:examples}
 
 The folder \file{examples/} contains real data to try the package without downloading anything: the original
@@ -761,14 +970,14 @@ GRB090510A & Fermi/GBM n6 & 0.96 & 10--900 keV & short, single NaI; kept over $\
 \end{center}
 
 Each example can be run in two equivalent ways. The \emph{short} command reads everything from the JSON
-file and lets the learned model (section~\ref{sec:learned}) choose $N$, the resolution and the fit width.
-The \emph{full} command gives every option on the command line, including the parameters chosen by the model
-(printed by the short run as \texttt{learned parameters}; the fit width with the four significant
-digits printed there): it is the form to use when the parameters are
-chosen by hand. With the same \opt{--seed} the two commands give identical results. In the full command
-\opt{--fit manual} with \opt{--fit-width} uses that width; in an interactive terminal the light curves and
-the CCF are shown first and pressing Enter accepts the width given on the command line.
-All commands are run from the root of the repository.
+file and lets the learned model (section~\ref{sec:learned}) choose $N$, the resolution and the fit width:
+the \opt{long} model for the three long bursts, the \opt{short} model for GRB 090510A, chosen from the
+catalogue T90. The \emph{full} command gives every option on the command line, including the parameters
+chosen by the model (printed by the short run as \texttt{learned parameters}; the fit width with the four
+significant digits printed there): it is the form to use when the parameters are chosen by hand. With the
+same \opt{--seed} the two commands give identical results. In the full command \opt{--fit manual} with
+\opt{--fit-width} uses that width and asks nothing. All commands are run from the root of the repository;
+each run takes from about half a minute (GRB 090510A) to a few minutes (GRB 140508A, GRB 210112A).
 
 \subsection{GRB 110112A (INTEGRAL/IBAS)}
 
@@ -781,12 +990,13 @@ python3 run_delays.py \
     --files-a examples/data/GRB110112A_INTEGRAL/IBAS110112_trim.fits \
     --t0 348186361.474 --tstart -3.8 --tstop 2.8 --pad-factor 1.5 \
     --mode autocorr --band-a 0-1000keV \
-    --nbin 50 --res 0.001 --fit manual --fit-width 0.1287 \
+    --nbin 75 --res 0.001 --fit manual --fit-width 0.1788 \
     --nsim 1000 --seed 1 --outdir products_v3/examples/GRB110112A
 \end{cmd}
 A faint burst (a single pulse of about one second) with a single, clean CCF peak and no telemetry gaps.
 IBAS times are in IJD days (\file{TIMEUNIT = 'd'}) and are converted to seconds; $t_0$ is the GBM trigger
-(2011-01-12 22:24:55.290 UTC) in TT, in IJD$\times$86400~s.
+(2011-01-12 22:24:55.290 UTC) in TT, in IJD$\times$86400~s. Result: $\tau=-0.0006\pm0.025$~s,
+$\sccf=0.087^{+0.043}_{-0.009}$~s ($N=75$, fit half-width 0.18~s).
 
 \subsection{GRB 140508A (Fermi/GBM)}
 
@@ -799,9 +1009,18 @@ python3 run_delays.py \
     --files-a examples/data/GRB140508A_GBM/glg_tte_n10_bn140508128_v00_trim.fit \
     --t0 421211037.598066 --tstart 2 --tstop 49 --pad-factor 1.5 \
     --mode autocorr --band-a 10-1000keV \
-    --nbin 60 --res 0.001 --fit manual --fit-width 0.1409 \
+    --nbin 60 --res 0.001 --fit manual --fit-width 0.1838 \
     --nsim 1000 --seed 1 --outdir products_v3/examples/GRB140508A
 \end{cmd}
+A long burst (T90 = 47~s) with three bright episodes, seen by one NaI detector (n10). The terminal shows
+\begin{shell}
+    learned parameters: N = 60 ph/bin, res = 0.001 s, fit width = 0.1838 s
+  10keV-1MeV vs 10keV-1MeV:  tau = -0.000643333 +- 0.00932 s   compatible with zero
+      variability sigma_CCF = 0.153489 -0.0154 +0.0161 s   (minimum time scale of the curves: 0.009896 s)
+\end{shell}
+\sccf{} is resolved (between one CCF step and the fit half-width) in 75\% of the realizations. The
+diagnostic plot is figure~\ref{fig:diag}; the burst report of this run is shown in
+section~\ref{sec:report}.
 
 \subsection{GRB 210112A (\textit{Insight}-HXMT/HE)}
 
@@ -814,19 +1033,24 @@ python3 run_delays.py \
     --files-a examples/data/GRB210112A_HXMT/HEB210112068_HE-Evt_trim.fits \
     --t0 285039339.55 --tstart 147 --tstop 165 --pad-factor 1.5 \
     --mode autocorr --band-a 10-1000keV --min-dt 1e-6 \
-    --nbin 250 --res 0.001 --fit manual --fit-width 0.07102 \
+    --nbin 250 --res 0.001 --fit manual --fit-width 0.06228 \
     --nsim 1000 --seed 1 --outdir products_v3/examples/GRB210112A
 \end{cmd}
-\opt{--min-dt 1e-6} drops the HE events closer than 1~$\mu$s to the previous one.
+A broad hump on a high background. \opt{--min-dt 1e-6} drops the HE events closer than 1~$\mu$s to the
+previous one. Result: $\tau=-0.0001\pm0.009$~s, $\sccf=0.018^{+0.014}_{-0.002}$~s ($N=250$, fit
+half-width 0.062~s).
 
 \subsection{GRB 090510A (Fermi/GBM, short burst)}
 
 \begin{cmd}
+# short: the short-GRB model is chosen from the catalogue T90 (0.96 s)
+python3 run_delays.py --config examples/configs/GRB090510A_GBM.json \
+    --fit learned --seed 1 --outdir products_v3/examples/GRB090510A_learned
 # hand-made parameters
 python3 run_delays.py --config examples/configs/GRB090510A_GBM.json \
     --nbin 10 --res 0.001 --fit manual --fit-width 0.05 \
     --seed 1 --outdir products_v3/examples/GRB090510A
-# full
+# the same, with every option on the command line
 python3 run_delays.py \
     --files-a examples/data/GRB090510A_GBM/glg_tte_n6_bn090510016_v00_trim.fits \
     --t0 263607781.97109 --tstart -0.048 --tstop 0.912 --pad-factor 1.5 \
@@ -834,36 +1058,40 @@ python3 run_delays.py \
     --nbin 10 --res 0.001 --fit manual --fit-width 0.05 \
     --nsim 1000 --seed 1 --outdir products_v3/examples/GRB090510A
 \end{cmd}
-A bright short burst (T90 = 0.96~s). The learned model of section~\ref{sec:learned} is trained on long
-bursts and does not apply to short ones: it chooses a much narrower fit window and underestimates \sccf{}
-(table below), so the hand-made parameters are given here. The file is kept over $\pm60$~s around the
-burst, so that the background of \file{run_trigger.py} can be fitted (section~\ref{sec:trigger}).
+A bright short burst (T90 = 0.96~s). The short-GRB model chooses $N=10$, resolution 0.001~s and fit
+half-width 0.0566~s, close to the hand-made choice ($N=10$, 0.001~s, 0.05~s), and gives
+$\tau=-0.00001\pm0.0028$~s and $\sccf=0.0196^{+0.0003}_{-0.0007}$~s; the hand-made parameters give
+$\tau=-0.00001\pm0.0027$~s and $\sccf=0.0199\pm0.0020$~s, as in the analysis made by hand. The file is
+kept over $\pm60$~s around the burst, so that the background of \file{run_trigger.py} can be fitted
+(section~\ref{sec:trigger}).
 
-\subsection{Results}
+\subsection{Results}\label{sec:ex-results}
 
-With 1000 Monte Carlo realizations (the default) and \opt{--seed 1} (lag error = standard deviation of the Monte Carlo
-lags; \sccf{} with the asymmetric $1\sigma$ errors of section~\ref{sec:variability}), compared with the
-analysis made by hand:
+With 1000 Monte Carlo realizations (the default) and \opt{--seed 1} (lag error = $\sigma$ of the Gaussian
+fitted to the Monte Carlo lags; \sccf{} with the asymmetric $1\sigma$ errors, section~\ref{sec:mc-summary}),
+compared with the analysis made by hand:
 
 \begin{center}
-\footnotesize\setlength{\tabcolsep}{3.5pt}
-\begin{tabular}{lrrrcc@{\hspace{1em}}rrrcc}
+\footnotesize\setlength{\tabcolsep}{3.2pt}
+\begin{tabular}{llrrrcc@{\hspace{1em}}rrrcc}
 \toprule
- & \multicolumn{5}{c}{\opt{--fit learned}} & \multicolumn{5}{c}{by hand} \\
-\cmidrule(lr){2-6}\cmidrule(lr){7-11}
-burst & $N$ & res [s] & fw [s] & lag err [s] & \sccf{} [s] & $N$ & res [s] & fw [s] & lag std [s] & \sccf{} [s] \\
+ & & \multicolumn{5}{c}{\opt{--fit learned}} & \multicolumn{5}{c}{by hand} \\
+\cmidrule(lr){3-7}\cmidrule(lr){8-12}
+burst & model & $N$ & res [s] & fw [s] & lag err [s] & \sccf{} [s] & $N$ & res [s] & fw [s] & lag std [s] & \sccf{} [s] \\
 \midrule
-GRB110112A & 50 & $10^{-3}$ & 0.13 & 0.019 & $0.050^{+0.030}_{-0.008}$ & 10 & $10^{-3}$ & 0.1 & 0.027 & 0.032 \\
-GRB140508A & 60 & $10^{-3}$ & 0.14 & 0.0092 & $0.115^{+0.014}_{-0.016}$ & 100 & $10^{-3}$ & 0.25 & 0.010 & 0.213 \\
-GRB210112A & 250 & $10^{-3}$ & 0.071 & 0.010 & $0.019^{+0.015}_{-0.002}$ & 750 & $10^{-3}$ & 0.1 & 0.035 & 0.133 \\
-GRB090510A & 20 & $10^{-4}$ & 0.013 & 0.0021 & $0.0064^{+0.0028}_{-0.0010}$ & 10 & $10^{-3}$ & 0.05 & 0.0027 & 0.019 \\
+GRB110112A & long & 75 & $10^{-3}$ & 0.179 & 0.025 & $0.087^{+0.043}_{-0.009}$ & 10 & $10^{-3}$ & 0.1 & 0.027 & 0.032 \\
+GRB140508A & long & 60 & $10^{-3}$ & 0.184 & 0.0093 & $0.153^{+0.016}_{-0.015}$ & 100 & $10^{-3}$ & 0.25 & 0.010 & 0.213 \\
+GRB210112A & long & 250 & $10^{-3}$ & 0.062 & 0.0093 & $0.018^{+0.014}_{-0.002}$ & 750 & $10^{-3}$ & 0.1 & 0.035 & 0.133 \\
+GRB090510A & short & 10 & $10^{-3}$ & 0.057 & 0.0028 & $0.0196^{+0.0003}_{-0.0007}$ & 10 & $10^{-3}$ & 0.05 & 0.0027 & 0.0193 \\
 \bottomrule
 \end{tabular}
 \end{center}
 
-All lags are compatible with zero, as expected for an auto-correlation. With the hand-made parameters
-(commands above) GRB 090510A gives a lag error of 0.0028~s and $\sccf=0.0182^{+0.0028}_{-0.0005}$~s, as in
-the hand-made analysis. The examples can be run together, with a table against the hand-made analyses, by
+All lags are compatible with zero, as expected for an auto-calibration. For the short burst the learned
+parameters and \sccf{} agree with the hand-made ones; for the long bursts the hand-made choices differ
+more from burst to burst ($N$ from 10 to 750) and so does \sccf, which depends on $N$ and on the fit
+window: check the diagnostic plot. The examples can be run together, with a table against the hand-made
+analyses (\file{examples/reference.json}), by
 \begin{cmd}
 python3 examples/run_examples.py --fit learned \
     --only GRB110112A_INTEGRAL GRB140508A_GBM GRB210112A_HXMT GRB090510A_GBM
@@ -879,12 +1107,19 @@ python3 run_delays.py --config examples/configs/GRB140508A_GBM.json \
     --nbin 60 --res 0.001 --fit manual --center-fit -0.075 --fit-width 0.2 \
     --seed 1 --outdir products_v3/examples/GRB140508A_two_bands
 \end{cmd}
-Result: $\tau=-0.103\pm0.014$~s, i.e.\ the 100--1000 keV photons arrive about 100~ms before the 10--50 keV
-ones (figure~\ref{fig:ex-twobands}). The fit window is set by hand (centre $-0.075$~s, half-width 0.2~s) so
-that the Gaussian covers the whole top of the CCF peak; in a terminal the light curves and the CCF are
-shown first and Enter accepts these values. The automatic window (\opt{--fit auto}, the default for
-different bands) is narrower here (0.055~s) and gives $-0.089\pm0.023$~s, consistent but with a larger
-error. Without \opt{--res} the CCF step would be the window duration/4096, 0.05~s here, too coarse for this
+Result: $\tau=-0.1025\pm0.0139$~s, i.e.\ the 100--1000 keV photons arrive about 100~ms before the 10--50 keV
+ones (figure~\ref{fig:ex-twobands}), the usual hard-to-soft evolution of GRB pulses. The fit window is set
+by hand (centre $-0.075$~s, half-width 0.2~s) so that the Gaussian covers the whole top of the CCF peak;
+with \opt{--fit-width} given nothing is asked. Without \opt{--fit} the window is chosen automatically
+(\opt{--fit auto}, the default for different bands: centre = mean of the CCF maxima of 50 pilot
+realizations, half-width = twice their spread):
+\begin{cmd}
+python3 run_delays.py --config examples/configs/GRB140508A_GBM.json \
+    --mode simple --band-a 100-1000keV --band-b 10-50keV \
+    --nbin 60 --res 0.001 --seed 1 --outdir products_v3/examples/GRB140508A_two_bands_auto
+\end{cmd}
+Here the automatic window is narrower (half-width 0.055~s) and gives $-0.089\pm0.023$~s, consistent but
+with a larger error. Without \opt{--res} the CCF step would be the window duration/4096, 0.05~s here, too coarse for this
 lag. Between different bands \sccf{} is not computed (section~\ref{sec:variability}).
 
 \begin{figure}[p]
@@ -925,7 +1160,7 @@ python3 examples/run_injection_test.py
 injected [s] & measured lag [s] & recovered [s] & (recovered $-$ injected)/error \\
 \midrule
 0    & $-0.0893\pm0.0229$ & -- & -- \\
-0.05 & $-0.0385\pm0.0230$ & 0.0508 & $+0.03$ \\
+0.05 & $-0.0385\pm0.0229$ & 0.0508 & $+0.03$ \\
 0.1  & $+0.0107\pm0.0224$ & 0.0999 & $-0.00$ \\
 0.2  & $+0.1110\pm0.0226$ & 0.2003 & $+0.01$ \\
 0.5  & $+0.4125\pm0.0215$ & 0.5018 & $+0.08$ \\
@@ -941,8 +1176,8 @@ injected [s] & measured lag [s] & recovered [s] & (recovered $-$ injected)/error
 \label{fig:ex-injection}
 \end{figure}
 
-All the delays are recovered well within $1\sigma$ (figure~\ref{fig:ex-injection}): no bias over a factor
-ten in delay. The script \file{tests/make_synthetic.py} builds fully synthetic event files with
+All the delays are recovered well within $1\sigma$ ($\pm0.023$~s; figure~\ref{fig:ex-injection}): no bias
+over a factor ten in delay. The script \file{tests/make_synthetic.py} builds fully synthetic event files with
 known lags (section~\ref{sec:tests}).
 
 \subsection{Time-resolved lag and 2D lag map (Insight-HXMT)}\label{sec:ex-hxmt-resolved}
@@ -954,7 +1189,7 @@ python3 run_delays.py --config examples/configs/GRB210112A_HXMT.json \
     --mode time --band-a 100-250keV --band-b 20-50keV --tstep 6 \
     --nbin 250 --res 0.001 --jobs 3 --seed 1 --outdir products_v3/examples/GRB210112A_time
 \end{cmd}
-Lags per slice: $0.022\pm0.040$, $-0.001\pm0.045$ and $0.008\pm0.038$~s; weighted mean $0.010\pm0.024$~s with
+Lags per slice: $0.0221\pm0.0403$, $-0.0012\pm0.0453$ and $0.0076\pm0.0375$~s; weighted mean $0.0101\pm0.0235$~s with
 $\chi^2/\mathrm{dof}=0.2/2$ (figure~\ref{fig:ex-hxmt-time}).
 
 Lag of three bands against their complement within 20--250 keV, in the same slices, with the 2D map:
@@ -963,8 +1198,8 @@ python3 run_delays.py --config examples/configs/GRB210112A_HXMT.json \
     --mode energy-time --bands 20-50 50-100 100-250 --ref-range 20-250keV --tstep 6 \
     --nbin 250 --res 0.001 --jobs 8 --seed 1 --outdir products_v3/examples/GRB210112A_map
 \end{cmd}
-Weighted means over the slices: $-0.003\pm0.016$~s (20--50 keV), $-0.019\pm0.015$~s (50--100 keV) and
-$+0.035\pm0.018$~s (100--250 keV), all with $\chi^2/\mathrm{dof}\le0.3/2$
+Weighted means over the slices: $-0.0030\pm0.0161$~s (20--50 keV, $\chi^2/\mathrm{dof}=0.1/2$),
+$-0.0185\pm0.0152$~s (50--100 keV, $0.3/2$) and $+0.0352\pm0.0176$~s (100--250 keV, $0.1/2$)
 (figures~\ref{fig:ex-hxmt-map} and \ref{fig:ex-hxmt-energy}). The burst is a broad pulse only about 20\% above the
 HE background, so the lags are at the 1--2$\sigma$ level.
 
@@ -993,6 +1228,86 @@ Red: the band lags behind the reference; blue: it leads.}
 
 % =============================================================================
 \clearpage
+\section{Is a structure real? The auto-calibration test}\label{sec:presence}
+
+In an auto-calibration (\opt{--mode autocorr}) the photons of one band are split at random into two
+disjoint halves at every Monte Carlo realization. The two halves are independent Poisson samples of the
+same light curve: they share its time structure but not its noise. Their CCF therefore has a common peak
+at zero lag \textbf{only if a real structure} (a burst, a pulse, any real variability) is present in the
+data; with background alone the CCF ``peak'' is just one of its fluctuations. Running the same analysis
+on the burst and on an interval of background tells whether the burst, or a structure inside it, is
+really in the data. The indicators, all in the outputs of every run:
+
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{@{}P{3.4cm}LL@{}}
+\toprule
+Indicator & structure present & background only \\
+\midrule
+mean CCF of the halves (diagnostic plot, second panel) & one clear central peak & no peak above the fluctuations \\
+Monte Carlo lags & concentrated: lag error $\ll w/\sqrt3$ & spread over the whole fit window: lag error close to $w/\sqrt3$ \\
+Monte Carlo \sccf & narrow distribution & broad, across the whole measurable range \\
+valid realizations (\file{mc_n}, \file{var_n}) & all & some without a peak inside the fit window \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+Here $w$ is the half-width of the fit window: lags distributed uniformly in $[-w, w]$ have a standard
+deviation $w/\sqrt3$, so a lag error close to $w/\sqrt3$ means that the lag is not constrained at all.
+
+\subsection{Example: GRB 090510A on the burst and on background}
+
+The short burst of the examples with the hand-made parameters ($N=10$, resolution 0.001~s, fit half-width
+$w=0.05$~s, 1000 realizations), on the burst $[-0.048, 0.912]$~s and on 0.96~s of background 20~s before
+the trigger, $[-20.048, -19.088]$~s:
+\begin{cmd}
+python3 run_delays.py --config examples/configs/GRB090510A_GBM.json \
+    --nbin 10 --res 0.001 --fit manual --fit-width 0.05 --seed 1 \
+    --outdir products_v3/examples/presence_burst
+python3 run_delays.py --config examples/configs/GRB090510A_GBM.json \
+    --tstart=-20.048 --tstop=-19.088 \
+    --nbin 10 --res 0.001 --fit manual --fit-width 0.05 --seed 1 \
+    --outdir products_v3/examples/presence_background
+\end{cmd}
+Negative times are written here with \opt{=} (\opt{--tstart=-20.048}), the form in which a value starting
+with \opt{-} can never be mistaken for an option (\opt{--tstart -20.048} works too). With $w/\sqrt3=0.029$~s:
+
+\begin{center}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+ & burst & background only \\
+\midrule
+net counts in the window (\file{report.txt}) & $1249\pm48$ (S/N 26) & $20\pm34$ (S/N 0.6) \\
+valid realizations, lag / \sccf & 1000 / 1000 & 918 / 747 \\
+lag error & 0.0027~s $=0.09\,w/\sqrt3$ & 0.022~s $=0.78\,w/\sqrt3$ \\
+spread of \sccf{} (std/mean) & 0.10 & 0.55 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.49\linewidth]{figures/ex_presence_burst.pdf}\hfill
+\includegraphics[width=0.49\linewidth]{figures/ex_presence_background.pdf}
+\caption{Auto-calibration of GRB 090510A (Fermi/GBM n6, 10--900 keV, $N=10$, fit half-width 0.05~s). Left:
+on the burst, $[-0.048, 0.912]$~s; right: on background, $[-20.048, -19.088]$~s. On the burst the mean
+CCF (second panel) has one central peak and the Monte Carlo lags and \sccf{} are concentrated; on
+background the CCF is flat within its fluctuations and the lags fill the fit window.}
+\label{fig:presence}
+\end{figure}
+
+On the burst the mean CCF has one central peak rising from about 0.6 to 1; on background the whole CCF
+stays between 0.980 and 0.988 and the central ``peak'' is no higher than the wiggles around it
+(figure~\ref{fig:presence}). On background the Monte Carlo lags fill the fit window, \sccf{} spreads over
+the whole measurable range, and some realizations have no peak inside the window.
+
+The same test applied to a part of a burst (\opt{--tstart}/\opt{--tstop} around one pulse, or
+\opt{--tstep} to scan the burst in slices) tells whether that pulse is real; the S/N in \file{report.txt}
+(section~\ref{sec:report}) gives the excess of counts above the background in the same window.
+
+% =============================================================================
+\clearpage
 \section{Burst trigger and burst window}
 \label{sec:trigger}
 
@@ -1005,8 +1320,12 @@ window(s) and the T90. The algorithm is in \file{delays/trigger.py}; files, band
 instrument works.
 
 \begin{cmd}
-python3 run_trigger.py --files glg_tte_n3_bn080916009_v01.fit --band 10-900keV --sigma 3
+python3 run_trigger.py \
+    --files examples/data/GRB090510A_GBM/glg_tte_n6_bn090510016_v00_trim.fits \
+    --band 50-300keV --sigma 3 --outdir products_v3/trigger
 \end{cmd}
+Without \opt{--yes} the scan over $N$ is printed and the recommended $N$ is proposed: press Enter to accept
+it or type another value (section~\ref{sec:trigger-short}).
 
 \subsection{Rate points and their confidence interval}
 
@@ -1182,6 +1501,30 @@ where the background is not polynomial over long intervals. For such bursts chec
 \opt{--bkg-intervals} far from the burst.
 \end{warn}
 
+\subsection{T90 from the trigger in \texorpdfstring{\texttt{run\_delays.py}}{run\_delays.py}}\label{sec:trigger-run-delays}
+
+The trigger can set the core window of any \file{run_delays.py} analysis instead of the catalogue T90
+(\opt{--t90-source trigger}, section~\ref{sec:windows}):
+\begin{cmd}
+python3 run_delays.py \
+    --files-a examples/data/GRB090510A_GBM/glg_tte_n6_bn090510016_v00_trim.fits \
+    --mode autocorr --band-a 10-900keV --t90-source trigger --trigger-band 50-300keV \
+    --fit learned --seed 1 --outdir products_v3/examples/GRB090510A_trigger
+\end{cmd}
+prints
+\begin{shell}
+[delays] trigger: T90 = 0.8574 +- 0.051 s, start -0.009756 +- 0.048 s, stop 0.8476 +- 0.024 s
+[delays] core window [-0.009756, 0.847636] s (trigger)
+  10keV-900keV vs 10keV-900keV:  tau = -2.59908e-05 +- 0.0027 s   compatible with zero
+      variability sigma_CCF = 0.0189731 -0.000738 +0.000738 s
+\end{shell}
+and the analysis runs on that core instead of the catalogue T90 $[-0.048, 0.912]$~s. The trigger runs on
+series A only (in \opt{--trigger-band}); $N$ is the optimal one, chosen without asking (\opt{--trigger-n}
+imposes it). With \opt{--fit learned} and \opt{--learned-model auto} the short/long model is chosen from
+this T90. The other options (\opt{--trigger-sigma}, \opt{--trigger-frac}, \opt{--trigger-margin},
+\opt{--trigger-core}, \opt{--trigger-bkg-intervals}, \opt{--trigger-verbose}) mirror those of
+\file{run_trigger.py} (section~\ref{sec:cli}).
+
 \subsection{Options}
 
 \begin{center}
@@ -1267,7 +1610,7 @@ GRB (detector) & $N$ & window(s) (s from $t_0$) \\
 \end{tabularx}
 \end{center}
 
-\subsection{Example: GRB 090510A (short burst)}
+\subsection{Example: GRB 090510A (short burst)}\label{sec:trigger-short}
 
 \begin{cmd}
 python3 run_trigger.py \
@@ -1289,26 +1632,92 @@ figure~\ref{fig:ex-trigger}; in the scan (bottom right) the circled points are t
 \label{fig:ex-trigger-short}
 \end{figure}
 
-\section{Command-line reference}
+% =============================================================================
+\section{Many bursts: \texorpdfstring{\texttt{run\_batch.py}}{run\_batch.py}}\label{sec:batch}
 
-All options are optional except \opt{--files-a}. Defaults are in brackets.
+\file{run_batch.py} runs \file{run_delays.py} on every burst of a folder and collects one table:
+\begin{cmd}
+python3 run_batch.py FOLDER [batch options] [run_delays.py options]     # template
+\end{cmd}
+
+\begin{itemize}
+  \item Every sub-folder of \file{FOLDER} that contains event files is one burst; its event files
+        (\file{glg_tte_*.fit*}, otherwise \file{*.evt}, \file{*.fits}, \file{*.fit}) are merged into
+        series A (e.g.\ several NaI). \opt{--files-a} is set by the batch; $t_0$ and T90 are found as in
+        a single run (\file{TRIGTIME}, catalogue), so the burst name must be in the files.
+  \item Batch options: \opt{--jobs N} (bursts in parallel), \opt{--only NAME ...} (only some burst
+        folders), \opt{--collect-only} (do not run, only rebuild the table from existing runs),
+        \opt{--outdir D} (folder of the batch table).
+  \item Every other option is passed unchanged to \file{run_delays.py}; what you do not give keeps its
+        default. The runs of one batch get a \opt{--tag} made of the options given (unless you give
+        \opt{--tag} or \opt{--outdir} yourself), so batches with different settings never overwrite each
+        other.
+\end{itemize}
+
+On the example data (two bursts, a few minutes):
+\begin{cmd}
+python3 run_batch.py examples/data --only GRB140508A_GBM GRB090510A_GBM \
+    --mode autocorr --band-a 10-900keV --fit learned --jobs 2
+\end{cmd}
+\begin{shell}
+  GRB090510A_GBM: ok
+  GRB140508A_GBM: ok
+[batch] 2/2 bursts analysed
+[batch] -> products_v3/data/_batch_mode-autocorr-band-a-10-900keV-fit-learned/batch_summary.csv, batch_log.txt
+\end{shell}
+
+The batch folder \file{products_v3/<folder>/_batch_<options>/} contains:
+\begin{itemize}
+  \item \file{batch_summary.csv}: one row per burst with every number of the burst report
+        (section~\ref{sec:report}): object, $t_0$, T90, core window, counts in the core, background, net
+        counts and S/N, lag with \file{lag_err}, \file{lag_err_lo}/\file{lag_err_hi}, \file{lag_estimator}
+        and \file{lag_ks_p}, \sccf{} with its errors, estimator and KS $p$-value, and the parameters used
+        ($N$, resolution, fit window, procedure, number of valid realizations);
+  \item \file{batch_log.txt}: the status of every burst; \file{logs/<burst>.log}: the full output of each
+        run.
+\end{itemize}
+
+\textbf{Manual parameters in a batch.} With \opt{--nbin}, \opt{--nbin-a}, \opt{--nbin-b}, \opt{--res},
+\opt{--sigma-width}, \opt{--tstart}, \opt{--tstop manual} or \opt{--fit manual} without \opt{--fit-width}
+(section~\ref{sec:manual}) the batch works in two phases:
+\begin{enumerate}
+  \item one burst at a time, sequentially, in the terminal: the parameters are chosen on the live preview
+        until you answer \opt{yes}, and saved in \file{<batch folder>/manual_params/<burst>.json}. Ctrl+C
+        and the same command resume from the first burst without a choice; deleting the file of a burst
+        makes the batch ask it again;
+  \item all the analyses run by themselves, in parallel (\opt{--jobs}).
+\end{enumerate}
+The saved choices can be used to train a learned model (\file{build_short_dataset.py} in
+\file{ml_train/}, section~\ref{sec:learned}).
+
+\section{Command-line reference}\label{sec:cli}
+
+Options of \file{run_delays.py} (\opt{python3 run_delays.py --help} prints them with their defaults). All
+are optional except \opt{--files-a} (or a configuration file that gives it). Defaults are in brackets. The
+options of \file{run_trigger.py} are in section~\ref{sec:trigger}, those of \file{run_batch.py} in
+section~\ref{sec:batch}.
 
 \subsection{Data}
 {\small
 \begin{longtable}{@{}P{4.1cm}p{10.2cm}@{}}
 \toprule
 Option & Meaning \\ \midrule \endhead
-\opt{--files-a F [F ...]} & event files of series A; several files are merged \\
+\opt{--config F} & JSON file with the options (section~\ref{sec:config}) \\
+\opt{--files-a F [F ...]} & event files of series A; several files are merged (e.g.\ several NaI) \\
 \opt{--files-b F [F ...]} & event files of series B [same as A] \\
-\opt{--t0 V} & time reference: \opt{auto}, \opt{trigger}, \opt{tstart} or a MET value [\opt{auto}] \\
-\opt{--t0-file F} & take \file{TRIGTIME} from another file (e.g.\ GBM for an HXMT burst), converted through \file{MJDREF} \\
+\opt{--t0 V} & time reference: \opt{auto} (\file{TRIGTIME}; without it, the catalogue trigger of \opt{--grb}; else GTI start), \opt{trigger}, \opt{tstart}, a MET value or a UTC date (e.g.\ \opt{2023-07-03T22:53:07.384}) [\opt{auto}] \\
+\opt{--t0-file F [F ...]} & take \file{TRIGTIME} from other files (e.g.\ GBM for an HXMT burst), converted through \file{MJDREF} \\
 \opt{--energy-column C} & force the energy column \\
 \opt{--pi-gain G} & keV per PI channel, for instruments not in the table \\
 \opt{--pi-offset O} & keV offset of the PI calibration \\
-\opt{--region RA,DEC,R} & circular region in degrees (files with RA/DEC) \\
-\opt{--region-xy X,Y,R} & circular region in pixels (files with X/Y) \\
+\opt{--region RA,DEC,R} & circular region in degrees (files with RA/DEC, e.g.\ LAT/LLE) \\
+\opt{--region-xy X,Y,R} & circular region in pixels (files with X/Y, e.g.\ XMM, NuSTAR) \\
 \opt{--min-dt DT} & drop events closer than DT seconds to the previous one \\
-\opt{--gap-gti S} & remove from the GTIs the gaps between events longer than S seconds [0.5 for HERMES, else off] \\
+\opt{--shift-b S} & move series B earlier by S seconds before the analysis and add S back to the lags (detectors on spacecraft far apart, delays of hundreds of seconds): give the expected $t_B-t_A$, the CCF then measures only the residual \\
+\opt{--binned a|b|ab} & the series given as binned ASCII light curves (time, counts[, width]); FITS light curves are recognised automatically; bins become pseudo-photons \\
+\opt{--timepixr X} & binned curves: position of \file{TIME} in the bin (0 = start, 0.5 = centre) [header \file{TIMEPIXR}, else 0] \\
+\opt{--gap-gti S} & remove from the GTIs the gaps between events longer than S seconds, e.g.\ lost telemetry packets [0.5 for HERMES, else off; 0 = off] \\
+\opt{--spike-filter M} & files with several readout channels (\file{EVENTS0..n}): remove noise bursts confined to one channel, \opt{auto}, \opt{on}, \opt{off} [\opt{auto}: on for GRID] \\
 \bottomrule
 \end{longtable}}
 
@@ -1317,11 +1726,11 @@ Option & Meaning \\ \midrule \endhead
 \begin{longtable}{@{}P{4.1cm}p{10.2cm}@{}}
 \toprule
 Option & Meaning \\ \midrule \endhead
-\opt{--mode M} & \opt{simple}, \opt{energy}, \opt{time}, \opt{energy-time}, \opt{autocorr} [\opt{simple}] \\
+\opt{--mode M} & \opt{simple}: one lag between \opt{--band-a} and \opt{--band-b}; \opt{energy}: lag of each of \opt{--bands} against a reference; \opt{time}: lag in \opt{--tstep} slices; \opt{energy-time}: both (2D map); \opt{autocorr}: auto-calibration, the photons of one band split at random into two independent halves (lag $\simeq0$, \sccf{} = variability; also tells whether a structure is real) [\opt{simple}] \\
 \opt{--source S} & \opt{transient} or \opt{persistent} [\opt{transient}] \\
 \opt{--band-a B}, \opt{--band-b B} & bands A and B, e.g.\ \opt{100-900keV} (modes simple, time, autocorr) \\
 \opt{--bands B [B ...]} & bands of the lag--energy spectrum (modes energy, energy-time) \\
-\opt{--ref-band R} & reference band, or \opt{complement} [\opt{complement}] \\
+\opt{--ref-band R} & reference band, \opt{complement}, or \opt{same} (each band of A against the same band of B: spatial delays vs energy) [\opt{complement}] \\
 \opt{--ref-range R} & full range used to build the complementary reference \\
 \opt{--allow-overlap} & keep a band inside an overlapping reference \\
 \opt{--energy-unit U} & default unit of the bands [keV] \\
@@ -1333,11 +1742,22 @@ Option & Meaning \\ \midrule \endhead
 \begin{longtable}{@{}P{4.1cm}p{10.2cm}@{}}
 \toprule
 Option & Meaning \\ \midrule \endhead
-\opt{--tstart T}, \opt{--tstop T} & core interval in seconds from $t_0$ (T90 for bursts) \\
-\opt{--t90-catalog F}, \opt{--grb N} & read the T90 of burst N from catalogue F (\file{GRB_params_data.txt} format) \\
+\opt{--tstart T}, \opt{--tstop T} & core interval in seconds from $t_0$ [GRBs: T90 from the catalogue]; \opt{manual}: chosen on a light-curve preview, starting from the catalogue (or trigger) T90 (section~\ref{sec:manual}). Negative values: \opt{--tstart -20} or \opt{--tstart=-20} \\
+\opt{--t90-catalog F}, \opt{--grb N} & T90 catalogue [\file{GRB_params_data.txt} next to the data or in the working directory, else the copy in \file{delays/data/}]; GRB name in it [from \file{OBJECT} or \file{bnYYMMDDfff} in the file names] \\
+\opt{--t90-source S} & where the core of a transient comes from when \opt{--tstart}/\opt{--tstop} are not given: \opt{catalog} (Fermi/GBM T90) or \opt{trigger} (burst trigger on the adaptive light curve of A and T90 from its background-subtracted cumulative counts, section~\ref{sec:trigger-run-delays}) [\opt{catalog}] \\
+\opt{--trigger-sigma K} & \opt{--t90-source trigger}: significance level [3] \\
+\opt{--trigger-n N} & \opt{--t90-source trigger}: photons per bin [optimal $N$] \\
+\opt{--trigger-band B} & \opt{--t90-source trigger}: energy band of A for the trigger and the T90, e.g.\ \opt{50-300keV} [all energies] \\
+\opt{--trigger-frac F} & \opt{--t90-source trigger}: fluence fraction, 0.9 = T90, 0.5 = T50 [0.9] \\
+\opt{--trigger-margin F} & \opt{--t90-source trigger}: the cumulative counts are integrated over the trigger window widened by this fraction of its duration on each side [0.5] \\
+\opt{--trigger-core C} & \opt{--t90-source trigger}: core = $[T_{90,\mathrm{start}}, T_{90,\mathrm{stop}}]$ (\opt{t90}) or the whole trigger window, first start to last stop (\opt{window}) [\opt{t90}] \\
+\opt{--trigger-bkg-intervals I} & \opt{--t90-source trigger}: background intervals \opt{"a:b,c:d"} (s) [automatic] \\
+\opt{--trigger-verbose} & \opt{--t90-source trigger}: print the $N$ scan and the iterations \\
+\opt{--t90-widen} & core = T90 widened by half its error on each side (with the trigger, half the start and stop errors) \\
+\opt{--bkg-offsets A,B} & burst report: background intervals $[\mathrm{core\ start}-B, \mathrm{core\ start}-A]$ and $[\mathrm{core\ stop}+A, \mathrm{core\ stop}+B]$ (s) [2,25] \\
 \opt{--tstep S} & slice length for time-resolved analyses \\
 \opt{--pad-factor F} & padding $=F\times T$ before and after [1] \\
-\opt{--no-gti} & persistent: one window over the whole observation, gaps filled with simulated background \\
+\opt{--no-gti} & persistent: one window over the whole observation (or $[$\opt{--tstart}, \opt{--tstop}$]$), gaps filled with simulated background \\
 \opt{--gti-bkg} & persistent: simulated background before and after each window \\
 \opt{--min-gti S} & skip GTIs shorter than S seconds [0] \\
 \opt{--min-frac F} & drop a last slice shorter than $F\times$ \opt{--tstep} [0.5] \\
@@ -1350,19 +1770,31 @@ Option & Meaning \\ \midrule \endhead
 \begin{longtable}{@{}P{4.1cm}p{10.2cm}@{}}
 \toprule
 Option & Meaning \\ \midrule \endhead
-\opt{--nbin N} & photons per bin for both series [$\min(10,\lceil n/10\rceil)$] \\
-\opt{--nbin-a N}, \opt{--nbin-b N} & photons per bin for A or B only \\
-\opt{--res R} & CCF sampling step in seconds [window/4096, $\ge$ TIMEDEL] \\
-\opt{--ccf E} & \opt{auto}, \opt{classic}, \opt{pearson} [\opt{auto}: classic for transients] \\
+\opt{--nbin N} & photons per bin for both series [$\min(10,\lceil n/10\rceil)$]; \opt{manual}: chosen for each analysis on a preview \\
+\opt{--nbin-a N}, \opt{--nbin-b N} & photons per bin of series A or B only (also \opt{manual}) \\
+\opt{--nbin-scan N1,N2,...} & repeat the analysis with these photons per bin (sub-folders \file{nbin_<N>}, same seed) and test whether \sccf{} reaches a plateau where the bins are shorter than $\sccf/2$ (\file{nbin_scan.txt}, \file{.csv}, \file{.png}); the width scanned is that of the mean CCF, so it needs \opt{--sigma-width} and \opt{--sigma-boot} \\
+\opt{--nbin-snr K} & photons per bin from the significance of one bin: $N=\lceil(K/f)^2\rceil$, $f$ = net/gross fraction in the core (background fit of the burst report): the finest binning with every bin at $K\sigma$. Per series and band; not with \opt{--nbin} \\
+\opt{--res R} & CCF sampling step in seconds [window/4096, $\ge$ \file{TIMEDEL}]; \opt{manual}: chosen on a preview \\
+\opt{--ccf E} & \opt{auto}, \opt{classic}, \opt{pearson} [\opt{auto}: classic for transients, pearson for persistent sources] \\
 \opt{--max-lag L} & largest lag searched, seconds [core length] \\
-\opt{--fit F} & \opt{auto}, \opt{ml}, \opt{manual} (interactive), \opt{maximum}, \opt{learned} [\opt{ml} for the same band, else \opt{auto}] \\
-\opt{--ccf-smooth S} & smoothing scale (s) of the CCF for the \opt{ml} recognition [automatic] \\
+\opt{--fit F} & \opt{auto}, \opt{ml}, \opt{manual} (preview and parameters from the keyboard; with \opt{--fit-width} nothing is asked), \opt{maximum}, \opt{learned} ($N$, resolution and fit width from the models trained on GRB auto-correlations analysed by hand; autocorr only) [\opt{ml} for the same band, else \opt{auto}] \\
+\opt{--learned-model M} & \opt{--fit learned}: \opt{short} (short GRBs analysed by hand), \opt{long} (T90 $\ge2$~s), \opt{all} (whole library), \opt{auto} = short if the catalogue T90 $<2$~s [\opt{auto}] \\
 \opt{--variability} & also estimate \sccf{} and the minimum time scale between different bands [only for the same band] \\
-\opt{--center-fit C}, \opt{--fit-width W} & proposed centre and half-width in the interactive \opt{manual} fit \\
-\opt{--procedure P} & \opt{auto}, \opt{MDP}, \opt{DP} [\opt{auto}] \\
-\opt{--nsim N} & Monte Carlo realisations [1000] \\
-\opt{--n-pilot N} & pilot realisations for the fit window [50 MDP, 100 DP] \\
-\opt{--seed S} & random seed, for reproducible runs \\
+\opt{--ccf-smooth S} & smoothing scale (s) of the CCF for the \opt{ml} recognition [automatic] \\
+\opt{--manual-params FILE} & manual parameters: if \file{FILE} exists, read the chosen values of every analysis from it (no question); otherwise ask them and save them to it \\
+\opt{--manual-only} & manual parameters: only choose them (and save them with \opt{--manual-params}), do not run \\
+\opt{--center-fit C} & \opt{--fit manual}: centre of the fit window (s); always 0 in auto-correlations \\
+\opt{--fit-width W} & \opt{--fit manual}: half-width of the fit window (s); with it no question is asked \\
+\opt{--procedure P} & Monte Carlo: \opt{MDP} = random disjoint halves of the photons, \opt{DP} = photons simulated from the adaptive light curves, \opt{auto} = MDP with more than 9 photons per series [\opt{auto}] \\
+\opt{--nsim N} & Monte Carlo realizations [1000] \\
+\opt{--n-pilot N} & pilot realizations for the fit window and the manual preview [50 MDP, 100 DP] \\
+\opt{--sigma-width K} & fit \sccf{} in its own window, half-width $K\times\sigma$ of the Gaussian fitted to the mean CCF (iterated); the lag keeps the \opt{--fit} window [not given: \sccf{} from the lag window]; also \opt{manual} \\
+\opt{--sigma-boot B} & with \opt{--sigma-width}: bootstrap resamplings (over the realizations) of the width of their mean CCF (Monte Carlo noise only: the realizations share the photons) \\
+\opt{--sigma-pboot B} & with \opt{--sigma-width}: statistical error of the width of the mean CCF from $B$ photon half-samples (half of the photons without replacement, $N$ halved) \\
+\opt{--sigma-pboot-splits M} & realizations averaged in each half-sample [\opt{--n-pilot}] \\
+\opt{--ks-p P} & Monte Carlo lag and \sccf{} distributions: the Gaussian fitted to all the values (symmetric for the lags, asymmetric for \sccf) is accepted if the Kolmogorov--Smirnov $p>P$; only if rejected, the dominant histogram bin is used (section~\ref{sec:mc-summary}) [0.01] \\
+\opt{--sigma-dist D} & fit of the \sccf{} distribution: \opt{splitnormal}, \opt{splitconst}, \opt{logsplit} (section~\ref{sec:mc-summary}) [\opt{splitnormal}] \\
+\opt{--seed S} & random seed: the same seed gives identical results \\
 \bottomrule
 \end{longtable}}
 
@@ -1375,48 +1807,64 @@ Option & Meaning \\ \midrule \endhead
 \opt{--tag T} & suffix \file{_T} of the default folder, to keep variants of the same analysis \\
 \opt{--plots P} & \opt{auto} (per-analysis plots up to 30 analyses), \opt{all}, \opt{summary} [\opt{auto}] \\
 \opt{--jobs N} & parallel processes [1] \\
-\opt{--config F} & JSON file with options (section~\ref{sec:config}) \\
 \bottomrule
 \end{longtable}}
 
 \subsection{Configuration file}
 \label{sec:config}
 
-Options can be stored in a JSON file, with dashes replaced by underscores. Command-line options override
-the file.
+Options can be stored in a JSON file, with the same keys as the options (dashes or underscores).
+Command-line options override the file, and paths in the file are relative to the file. The configuration
+of the example GRB 140508A, \file{examples/configs/GRB140508A_GBM.json}:
 
 \begin{jsoncode}
 {
-  "files_a": ["pn_evt.fits"],
-  "source": "persistent",
-  "mode": "energy-time",
-  "bands": ["0.3-0.6", "1-1.5", "1.5-2.5", "3-10"],
-  "ref_band": "0.6-1keV",
-  "tstep": 9000,
-  "region_xy": [25000, 25000, 600],
-  "res": 5,
-  "max_lag": 1500,
-  "nsim": 1000,
-  "jobs": 8,
-  "seed": 1
+  "files-a": ["../data/GRB140508A_GBM/glg_tte_n10_bn140508128_v00_trim.fit"],
+  "t0": 421211037.598066,
+  "tstart": 2.0,
+  "tstop": 49.0,
+  "pad-factor": 1.5,
+  "mode": "autocorr",
+  "band-a": "10-1000keV"
 }
 \end{jsoncode}
 
 \begin{cmd}
-python run_delays.py --config xmm_run.json --nsim 500
+python3 run_delays.py --config examples/configs/GRB140508A_GBM.json --fit learned --nsim 500
 \end{cmd}
+
+A template for a persistent source (with your own XMM-Newton file \file{pn_evt.fits}):
+
+\begin{jsoncode}
+{
+  "files-a": ["pn_evt.fits"],
+  "source": "persistent",
+  "mode": "energy-time",
+  "bands": ["0.3-0.6", "1-1.5", "1.5-2.5", "3-10"],
+  "ref-band": "0.6-1keV",
+  "tstep": 9000,
+  "region-xy": [25000, 25000, 600],
+  "res": 5,
+  "max-lag": 1500,
+  "jobs": 8,
+  "seed": 1
+}
+\end{jsoncode}
 
 % =============================================================================
 \section{Outputs}
 \label{sec:outputs}
 
 Each run writes to \opt{--outdir}. Without it, the products are collected by data folder:
-the path of the files below \file{GRB_data/} (or \file{data/}) is mirrored, followed by the object
-(GRB name, or file name for persistent sources) and the analysis (mode and bands; two detectors add
-\file{<dirA>_vs_<dirB>_}). For example \file{GRB_data/autocab/x.evt} with \opt{--mode autocorr
---band-a 3-60keV} goes to \file{products_v3/autocab/x/autocorr_3-60keV/}. The same command always
-rewrites the same folder; \opt{--tag T} appends \file{_T} to keep variants side by side.
-The folder contains:
+the path of the files below a folder named \file{data/} (or \file{GRB_data/}) is mirrored, followed by the
+object (GRB name, or file name for persistent sources) and the analysis (mode and bands; two detectors add
+\file{<dirA>_vs_<dirB>_}). For example \file{examples/data/GRB140508A_GBM/glg_tte_n10_bn140508128_v00_trim.fit}
+with \opt{--mode autocorr --band-a 10-1000keV} goes to
+\file{products_v3/GRB140508A_GBM/autocorr_10-1000keV/} (the object is omitted when the data folder is
+already named after it). The core window adds a suffix when it
+does not come from the catalogue (\file{_t90trigger}, \file{_trigwindow}, \file{_coremanual},
+\file{_t90widen}), as does \opt{--nbin-scan} (\file{_nbinscan}). The same command always rewrites the same folder; \opt{--tag T} appends \file{_T} to
+keep variants side by side. The folder contains:
 
 \begin{center}
 \small
@@ -1424,6 +1872,8 @@ The folder contains:
 \toprule
 File & Content \\
 \midrule
+\file{report.txt}, \file{report.json} & burst report: counts, background, net counts, S/N, lag and \sccf{} with the estimator used (section~\ref{sec:report}) \\
+\file{report_lightcurve.png} & light curve with the core, the background intervals and the background fit \\
 \file{lags.csv} & one row per window and band pair (columns below) \\
 \file{summary.txt} & final lag and \sccf{} per band pair (weighted mean over windows), $\chi^2$, minimum time scale, who arrives first \\
 \file{mc_lags/*_delay.txt} & Monte Carlo lags of each analysis, with a header of settings and results \\
@@ -1432,10 +1882,46 @@ File & Content \\
 \file{lag_vs_time.pdf}, \file{variability_vs_time.pdf} & time-resolved results with light curves \\
 \file{lag_vs_energy.pdf}, \file{variability_vs_energy.pdf} & lag--energy and \sccf--energy spectra \\
 \file{lag_vs_energy_per_window.pdf}, \file{lag_map_time_energy.pdf} & energy-time mode \\
+\file{manual_preview/*.png} & previews of the parameters chosen by hand (section~\ref{sec:manual}) \\
+\file{nbin_scan.txt}, \file{.csv}, \file{.png}, \file{nbin_<N>/} & \opt{--nbin-scan}: \sccf{} against $N$ and the plateau test \\
 \file{run_info.json} & every option used, $t_0$, files, elapsed time: enough to repeat the run \\
 \bottomrule
 \end{tabularx}
 \end{center}
+
+\subsection{Burst report}\label{sec:report}
+
+Every run writes \file{report.txt}, \file{report.json} and \file{report_lightcurve.png}
+(\file{delays/report.py}). For each series and band of the run:
+\begin{itemize}
+  \item the counts in the core window (the T90 of the analysis) and the gross rate;
+  \item the background: a straight line fitted to the events in $[\mathrm{core\ start}-B,\ \mathrm{core\
+        start}-A]$ and $[\mathrm{core\ stop}+A,\ \mathrm{core\ stop}+B]$, clipped to the GTIs
+        (\opt{--bkg-offsets A,B}, default 2,25~s), integrated over the core, with the error from the
+        covariance of the fit;
+  \item the net (background-subtracted) counts and rate with their errors, and the S/N;
+\end{itemize}
+then, for each analysis, the lag with its errors, the estimator used and its KS $p$-value, and \sccf{}
+with its estimator (section~\ref{sec:mc-summary}). With \opt{--t90-source trigger} the trigger T90 and
+window are reported too. For GRB 140508A (section~\ref{sec:examples}):
+\begin{shell}
+core window [2, 49] s, duration 47 s
+
+[GLAST/GBM  10keV-1MeV]
+  counts in the core: 87644   gross rate 1864.8 cts/s
+  background (linear fit, 50564 events in [-23, 0], [51, 74]): 1092.6 +- 4.9 cts/s in the core (slope 1.19 cts/s^2)
+  NET (background-subtracted): 36291 +- 374 counts,  rate 772.14 +- 7.96 cts/s,  S/N 97
+
+[lag analysis]
+  window 0 [2, 49] 10keV-1MeV vs 10keV-1MeV: status ok
+    lag = -0.00064333 -0.00932 +0.00932 s  (data -0.0017702, MC median -0.00054928, n_MC 1000, procedure MDP)
+    MC lag distribution: Gaussian fit of ALL values accepted (KS p = 0.96)
+    sigma_CCF = 0.15349 -0.0154 +0.0161 s (fit; mean 0.15409 std 0.0157, median 0.15345, resolved 75%)
+    MC sigma_CCF distribution: KS p of the asymmetric Gaussian fit of all values = 0.0339  (accepted)
+\end{shell}
+The S/N of a sub-window (\opt{--tstart}/\opt{--tstop} around one pulse) is the excess of counts above the
+background in that window: together with the auto-calibration test (section~\ref{sec:presence}) it tells
+whether the structure is real.
 
 \subsection{Columns of \texorpdfstring{\file{lags.csv}}{lags.csv}}
 
@@ -1446,16 +1932,22 @@ Column & Meaning \\ \midrule \endhead
 \file{window}, \file{core_start}, \file{core_stop}, \file{t_center} & window index and core interval (s from $t_0$) \\
 \file{band_a}, \file{band_b} & band labels \\
 \file{e_min}, \file{e_max}, \file{e_center} & band A edges and geometric centre (keV) \\
-\file{lag}, \file{lag_err} & result: Monte Carlo mean and standard deviation (s) \\
+\file{lag}, \file{lag_err}, \file{lag_err_lo}, \file{lag_err_hi} & result: lag and its error from the Monte Carlo lags (s), with the rule of section~\ref{sec:mc-summary}; \file{lag_err_lo} = \file{lag_err_hi} for the Gaussian fit \\
+\file{mc_estimator}, \file{mc_ks_p}, \file{mc_ks_p_all} & estimator of the lag (\file{fit}, \file{bin}, \file{all}), KS $p$-value of the estimator used and of the Gaussian fit of all the values \\
+\file{mc_peak}, \file{mc_err_lo}, \file{mc_err_hi} & parameters of the Gaussian fitted to the Monte Carlo lags \\
 \file{lag_data} & lag fitted on the real data \\
 \file{mc_mean}, \file{mc_sigma}, \file{mc_mean_err}, \file{mc_median} & statistics of the lag distribution \\
-\file{mc_n}, \file{mc_n_main} & valid realisations, and those in the main Gaussian component \\
-\file{var_peak}, \file{var_err_lo}, \file{var_err_hi} & variability \sccf: peak and lower/upper $1\sigma$ errors of the asymmetric Gaussian fitted to the Monte Carlo values (s); empty between different bands unless \opt{--variability} \\
+\file{mc_n}, \file{mc_n_main} & valid realisations, and those in the main population \\
+\file{var_peak}, \file{var_err_lo}, \file{var_err_hi} & variability \sccf: value and lower/upper $1\sigma$ errors (s), with the rule of section~\ref{sec:mc-summary}; empty between different bands unless \opt{--variability} \\
+\file{var_estimator}, \file{var_ks_p}, \file{var_ks_p_all} & estimator of \sccf{} (\file{fit}, \file{bin}, \file{all}; \file{logfit}, \file{logbin}, \file{logall} with \opt{--sigma-dist logsplit}) and KS $p$-values as for the lags \\
 \file{var_mean}, \file{var_sigma} & Monte Carlo mean and standard deviation of \sccf{} (s) \\
 \file{var_frac_resolved} & fraction of realizations with a measurable \sccf{} (grid step $\le\sigma\le$ fit half-width) \\
 \file{mc2_*}, \file{var2_*} & secondary population of lags or \sccf{} outside the main component: median, 16th and 84th percentiles, fraction (when $\ge$10\%) \\
 \file{var_mean_err}, \file{var_sigma_err}, \file{var_median}, \file{var_n} & statistics of the \sccf{} distribution \\
 \file{ccf_sigma_data} & \sccf{} of the fit on the real data \\
+\file{sigma_*} & \opt{--sigma-width}: window, width of the mean CCF and its errors (\opt{--sigma-boot}, \opt{--sigma-pboot}) \\
+\file{nbin_snr_*}, \file{f_net_a}, \file{f_net_b}, \file{dt_bin_*} & \opt{--nbin-snr}: $K$, net/gross fractions, $N$ wanted, bin durations \\
+\file{shift_b} & \opt{--shift-b} applied to series B (s) \\
 \file{t_var_a}, \file{t_var_b} & minimum significant time scale of the light curves (s) \\
 \file{n_a}, \file{n_b}, \file{n_a_core}, \file{n_b_core} & photons in the window and in the core \\
 \file{nbin_a}, \file{nbin_b}, \file{res} & photons per bin and CCF step \\
@@ -1463,6 +1955,7 @@ Column & Meaning \\ \midrule \endhead
 \file{fit_center}, \file{fit_width}, \file{max_lag} & lag fit window and search range \\
 \file{bkg_fill_rate_a}, \file{bkg_fill_rate_b} & rate of the simulated background padding \\
 \file{autocorr} & true for the auto-correlation mode \\
+\file{learned_model} & \opt{--fit learned}: model used (\opt{short}, \opt{long}, \opt{all}) \\
 \file{ml_k}, \file{ml_smooth}, \file{ml_components} & \opt{ml} window: components chosen by the BIC, smoothing scale, components (centre $\pm\sigma$, relative height) \\
 \file{status} & \file{ok}, \file{few_valid_mc}, \file{single_photon}, \file{no_photons}, or \file{error: ...} \\
 \file{elapsed_s} & run time of the analysis \\
@@ -1471,10 +1964,13 @@ Column & Meaning \\ \midrule \endhead
 
 \begin{figure}[p]
 \centering
-\includegraphics[width=0.78\linewidth]{figures/example_diagnostic.pdf}
-\caption{Diagnostic plot of one analysis (\file{pairs/}), here an auto-correlation of a synthetic burst.
-From the top: light curves with the core shaded; CCF with the fit window and the fitted \sccf;
-Monte Carlo lags; Monte Carlo \sccf.}
+\includegraphics[width=0.68\linewidth]{figures/example_diagnostic.pdf}
+\caption{Diagnostic plot of one analysis (\file{pairs/}): auto-calibration of GRB 140508A (Fermi/GBM n10,
+10--1000 keV, \opt{--fit learned}, section~\ref{sec:examples}). From the top: light curves of the two
+halves with the core shaded; mean CCF over the full lag range (the side peaks are correlations between
+different episodes; the dashed line is the lag measured on the data); zoom on the fit window with the
+fitted Gaussian; Monte Carlo lags with the Gaussian that gives $\tau$ and its error; Monte Carlo \sccf{}
+with the asymmetric Gaussian.}
 \label{fig:diag}
 \end{figure}
 
@@ -1497,59 +1993,94 @@ slices. Top: light curves on separate axes. Bottom: lag per slice.}
 % =============================================================================
 \section{Recipes}
 
+The first recipes run as written on the example data; those marked \emph{template} need your own files
+(replace the names).
+
 \subsection{Single lag of a burst}
 \begin{cmd}
-python run_delays.py --files-a fits_data/glg_tte_n1_bn090902462_v00.fit \
-    --grb 090902462 \
-    --mode simple --band-a 100-900keV --band-b 8-50keV
+python3 run_delays.py --config examples/configs/GRB140508A_GBM.json \
+    --mode simple --band-a 100-1000keV --band-b 10-50keV \
+    --nbin 60 --res 0.001 --seed 1 --outdir products_v3/recipes/single_lag
 \end{cmd}
 
 \subsection{Lag--energy spectrum of a burst}
+Each band against the complement (all the photons of 10--1000 keV outside that band):
 \begin{cmd}
-python run_delays.py --files-a fits_data/glg_tte_n1_bn090902462_v00.fit \
-    --grb 090902462 \
+python3 run_delays.py --config examples/configs/GRB140508A_GBM.json \
+    --mode energy --bands 10-50 50-100 100-300 300-1000 --ref-range 10-1000keV \
+    --nbin 60 --res 0.001 --jobs 4 --seed 1 --outdir products_v3/recipes/lag_energy
+\end{cmd}
+
+\subsection{Variability: auto-calibration, time-resolved}
+\sccf{} in 15~s slices of GRB 140508A (each slice with its own padding):
+\begin{cmd}
+python3 run_delays.py --config examples/configs/GRB140508A_GBM.json \
+    --tstep 15 --nbin 60 --res 0.001 --fit manual --fit-width 0.18 \
+    --jobs 3 --seed 1 --outdir products_v3/recipes/variability_time
+\end{cmd}
+
+\subsection{Is one pulse real?}
+The auto-calibration test of section~\ref{sec:presence} on a sub-window, here the first 0.5~s of
+GRB 090510A:
+\begin{cmd}
+python3 run_delays.py --config examples/configs/GRB090510A_GBM.json \
+    --tstart=-0.048 --tstop 0.5 --nbin 10 --res 0.001 --fit manual --fit-width 0.05 \
+    --seed 1 --outdir products_v3/recipes/pulse_test
+\end{cmd}
+
+\subsection{A Fermi/GBM burst of your own (template)}
+The TTE files are in the HEASARC archive,
+\url{https://heasarc.gsfc.nasa.gov/FTP/fermi/data/gbm/bursts/<year>/<bnYYMMDDfff>/current/}
+(\file{glg_tte_<detector>_<bn>_v<NN>.fit}). With the burst name in the file name, $t_0$ (\file{TRIGTIME}) and
+T90 (catalogue in \file{delays/data/}) are found automatically:
+\begin{cmd}
+# template: auto-calibration of one NaI
+python3 run_delays.py --files-a glg_tte_n1_bn090902462_v00.fit \
+    --mode autocorr --band-a 10-1000keV --fit learned
+# template: several NaI merged, lag-energy spectrum against the complement
+python3 run_delays.py --files-a glg_tte_n0_bn090902462_v00.fit glg_tte_n1_bn090902462_v00.fit \
     --mode energy --bands 8-20 20-50 50-100 100-300 300-900 --jobs 6
 \end{cmd}
 
-\subsection{LAT against GBM, time-resolved}
+\subsection{LAT against GBM, time-resolved (template)}
 \begin{cmd}
-python run_delays.py \
-    --files-a fits_data/FERMI_LAT_bn090902_nLAT_EV.fits \
-    --files-b fits_data/glg_tte_n1_bn090902462_v00.fit \
+# template: your own LAT and GBM files of the same burst
+python3 run_delays.py \
+    --files-a FERMI_LAT_bn090902_nLAT_EV.fits \
+    --files-b glg_tte_n1_bn090902462_v00.fit \
     --region 264.94,27.32,10 --tstart 0 --tstop 25 --tstep 5 \
     --mode time --band-a 100-100000MeV --band-b 8-900keV --jobs 6
 \end{cmd}
 $t_0$ is the GBM trigger even though A is the LAT file; the region applies to the LAT file only.
 
-\subsection{Variability: auto-correlation, time-resolved}
+\subsection{Delay between two detectors (template)}
 \begin{cmd}
-python run_delays.py --files-a fits_data/glg_tte_n1_bn090902462_v00.fit \
-    --mode autocorr --band-a 8-900keV --tstart 0 --tstop 25 --tstep 5
-\end{cmd}
-
-\subsection{Spatial delay between two detectors}
-\begin{cmd}
-python run_delays.py --files-a glg_tte_n3_bnXXXX.fit --files-b glg_tte_n4_bnXXXX.fit \
+# template: two detectors, same band
+python3 run_delays.py --files-a glg_tte_n3_bnXXXX.fit --files-b glg_tte_n4_bnXXXX.fit \
     --tstart 0 --tstop 10 --band-a 8-900keV --band-b 8-900keV
 \end{cmd}
+For detectors on spacecraft far apart add \opt{--shift-b} with the expected delay (section~\ref{sec:files}).
 
-\subsection{Persistent source: lag--energy inside the GTIs}
+\subsection{Persistent source: lag--energy inside the GTIs (template)}
 \begin{cmd}
-python run_delays.py --files-a pn_evt.fits --source persistent \
+# template: your own XMM-Newton EPIC-pn event file
+python3 run_delays.py --files-a pn_evt.fits --source persistent \
     --mode energy --bands 0.3-0.7 0.7-1.2 1.2-2 2-4 4-10 \
     --region-xy 25000,25000,600 --res 5 --max-lag 1500 --jobs 8
 \end{cmd}
 
-\subsection{Persistent source: lag\texorpdfstring{$(E,t)$}{(E,t)} with background padding}
+\subsection{Persistent source: lag\texorpdfstring{$(E,t)$}{(E,t)} with background padding (template)}
 \begin{cmd}
-python run_delays.py --files-a pn_evt.fits --source persistent \
+# template: your own XMM-Newton EPIC-pn event file
+python3 run_delays.py --files-a pn_evt.fits --source persistent \
     --mode energy-time --bands 0.3-0.6 1-1.5 1.5-2.5 3-10 --ref-band 0.6-1keV \
     --tstep 9000 --gti-bkg --res 5 --max-lag 1500 --jobs 8
 \end{cmd}
 
 \begin{tip}[Speed]
-Analyses of different windows and bands run in parallel with \opt{--jobs}. A single GBM analysis with 1000
-realisations takes from about 20~s to a little over a minute (the three examples of section~\ref{sec:examples}: 22--78~s); several analyses run in parallel with \opt{--jobs}.
+Analyses of different windows and bands run in parallel with \opt{--jobs}; bursts run in parallel with
+\file{run_batch.py --jobs}. A single analysis of the examples with 1000 realizations takes from about half a
+minute to a few minutes; \opt{--nsim 100} is enough for quick checks.
 \end{tip}
 
 % =============================================================================
@@ -1563,7 +2094,13 @@ realisations takes from about 20~s to a little over a minute (the three examples
   \item \textbf{\opt{--max-lag}}: by default the core length. Restrict it when the CCF has strong side lobes
         far from zero.
   \item \textbf{\opt{--nbin}}: larger $N$ smooths the curves and lowers the noise, smaller $N$ keeps fast
-        variability. The default suits most bursts.
+        variability. \sccf{} depends on $N$ when the bins are not much shorter than the variability:
+        \opt{--nbin-scan N1,N2,...} repeats the analysis with several $N$ and tests whether \sccf{} reaches a
+        plateau; \opt{--nbin-snr K} takes the finest $N$ at which every bin is significant at $K\sigma$
+        over the background; \opt{--fit learned} predicts $N$ from GRBs analysed by hand; \opt{--nbin manual}
+        lets you choose it on a preview (section~\ref{sec:manual}).
+  \item \textbf{fit window}: it must contain the whole central CCF peak and not the side peaks; if the
+        \sccf{} distribution piles up at the edge of the window, the window is too narrow.
   \item \textbf{\opt{--nsim}}: the default 1000 is meant for final numbers; 100--250 are enough for quick checks.
   \item \textbf{\opt{--seed}}: set it to make a run exactly reproducible.
 \end{itemize}
@@ -1615,18 +2152,24 @@ warning that a region is ignored & that file has no position columns and is used
   \item The Insight-HXMT ME and LE gains are nominal values; check them against the calibration of your
         data or force them with \opt{--pi-gain}/\opt{--pi-offset}.
   \item Times are used as written in the event files: barycentring, if needed, must be applied before.
-  \item The complementary reference mixes different lags (section 4.2); prefer a narrow fixed reference for
+  \item The complementary reference mixes different lags (section~\ref{sec:mode-energy}); prefer a narrow fixed reference for
         steep lag--energy relations.
-  \item Not included: quantum-gravity delay predictions, coherence, hardness ratio, and correlation of
-        light curves read from tabulated \file{.dat} files.
+  \item Binned light curves (\opt{--binned}) carry no energy information: the bands are ignored.
+  \item Not included: quantum-gravity delay predictions, coherence, hardness ratio.
 \end{itemize}
 
 \subsection{Tests}\label{sec:tests}
 
 \begin{cmd}
-python tests/test_equivalence.py            # light curves, CCF sign, simulation
-python tests/make_synthetic.py /tmp/synth   # FITS files with known lags
-python tests/test_trigger.py                # trigger: intervals, false alarms, injected burst
+python3 -m pytest tests/
+\end{cmd}
+runs \file{test_equivalence.py} (light curves, CCF sign, simulation), \file{test_trigger.py} (Poisson
+intervals, false-alarm rate, injected burst), \file{test_binned.py} and \file{test_grid_io.py} (input
+formats). \file{tests/make_synthetic.py} writes synthetic FITS event files with known lags into a folder
+of your choice, and \file{tests/inject_delay.py} adds a known delay to one band of a real file
+(section~\ref{sec:ex-injection}):
+\begin{cmd}
+python3 tests/make_synthetic.py products_v3/synthetic
 \end{cmd}
 
 On the synthetic files the package recovers the injected lags: $0.27\pm0.03$ s for a burst with 0.30 s,

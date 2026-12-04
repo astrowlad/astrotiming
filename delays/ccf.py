@@ -106,6 +106,59 @@ def fit_lag(lags, c, center, width, res, method="fit", full=False):
     return (mu, sig, p) if full else (mu, sig)
 
 
+def sigma_window(lags, c, center, width0, k, res, max_lag=None, n_grid=80, tol=0.01, scales=None,
+                 min_sigma=0.0, max_sigma=None):
+    """
+    Half-width of the fit window used for sigma_CCF: k times the sigma of the Gaussian
+    fitted to the reference CCF c (mean of the split/simulated CCFs, or the data CCF),
+    centred on `center`, self-consistent: sigma = fit of c in [center - k sigma, center + k sigma].
+
+    The self-consistent widths are searched on a log grid of trial sigmas from 2 res to
+    max_lag / k: g(s) = fit(k s) - s changes sign from + to - at every stable solution,
+    refined by bisection. A CCF can have more than one (e.g. a narrow spike on a broad
+    pulse): the NARROWEST is used (the fastest variability scale); all of them are appended
+    to the list `scales` if given. Widths below min_sigma (the mean bin duration: narrower
+    structures are not resolved by the light curves) are not searched. width0 is not used.
+    Returns (half_width, sigma_reference) or (nan, nan) if there is none.
+    """
+    lim = max_lag if max_lag is not None and np.isfinite(max_lag) else float(lags[-1] - lags[0]) / 2
+
+    def g(s):
+        v = fit_lag(lags, c, center, min(k * s, lim), res)[1]
+        return v - s if np.isfinite(v) else np.nan
+
+    lo, hi = max(2 * res, min_sigma), lim / k
+    if max_sigma is not None:
+        hi = min(hi, max_sigma)
+    if not hi > lo:
+        return np.nan, np.nan
+    grid = np.geomspace(lo, hi, n_grid)
+    gv = np.array([g(s) for s in grid])
+    roots = []
+    for i in range(n_grid - 1):
+        a, b, ga, gb = grid[i], grid[i + 1], gv[i], gv[i + 1]
+        if not (np.isfinite(ga) and np.isfinite(gb)) or not (ga > 0 >= gb):
+            continue
+        for _ in range(40):
+            m = np.sqrt(a * b)
+            gm = g(m)
+            if not np.isfinite(gm):
+                break
+            if gm > 0:
+                a = m
+            else:
+                b = m
+            if b - a <= tol * m:
+                break
+        roots.append(float(np.sqrt(a * b)))
+    if scales is not None:
+        scales.extend(roots)
+    if not roots:
+        return np.nan, np.nan
+    sig = roots[0]
+    return float(min(k * sig, lim)), float(sig)
+
+
 def fit_window_from_peaks(peak_lags, res):
     """
     Centre and width of the fit window from the distribution of CCF maxima

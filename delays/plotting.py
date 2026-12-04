@@ -82,14 +82,18 @@ def plot_pair(r, extra, path, label_a, label_b):
     ax.set_xlabel(r"$\tau$ [s]")
     ax.set_ylabel("CCF")
 
-    _mc_hist(axs[3], extra["mc_lags"], extra.get("mc_main"), r.get("mc_mean"), r.get("mc_sigma"),
+    fit_lag_ok = r.get("mc_estimator") == "fit"
+    _mc_hist(axs[3], extra["mc_lags"], extra.get("mc_main"),
+             r.get("lag") if fit_lag_ok else r.get("mc_mean"),
+             r.get("lag_err") if fit_lag_ok else r.get("mc_sigma"),      # symmetric Gaussian
              (r.get("mc2_median"), r.get("mc2_p16"), r.get("mc2_p84"), r.get("mc2_frac")),
              "0.6", r"$\tau$ [s]", r"$\tau$", f"MC ({r['procedure']})")
     if has_var:
         _mc_hist(axs[4], extra.get("mc_sigma", np.array([])), extra.get("mc_sigma_main"),
                  r.get("var_peak"), (r.get("var_err_lo"), r.get("var_err_hi")),
                  (r.get("var2_median"), r.get("var2_p16"), r.get("var2_p84"), r.get("var2_frac")),
-                 "#9d7cc9", r"$\sigma_{CCF}$ [s]  (variability)", r"$\sigma_{CCF}$", "MC")
+                 "#9d7cc9", r"$\sigma_{CCF}$ [s]  (variability)", r"$\sigma_{CCF}$", "MC",
+                 splitconst=extra.get("var_splitconst"), logsplit=extra.get("var_logsplit"))
     fig.suptitle(f"{label_a} vs {label_b}   core [{r['core_start']:.6g}, {r['core_stop']:.6g}] s",
                  fontsize=11)
     fig.tight_layout()
@@ -220,7 +224,56 @@ def plot_lag_map(rows, path, title=""):
     plt.close(fig)
 
 
-def _mc_hist(ax, values, main, mean, sigma, second, color, xlabel, sym, label):
+def _splitconst_hist(ax, v, peak, sigma, color, sym, label, fit):
+    """--sigma-dist splitconst: all values, asymmetric Gaussian + constant and its two terms."""
+    lo, hi, f = fit["lo"], fit["hi"], fit["frac"]
+    s_lo, s_hi = sigma
+    edges = np.histogram_bin_edges(v, "fd" if v.size > 30 else 10, range=(lo, hi))
+    bw = edges[1] - edges[0]
+    ax.hist(v, bins=edges, color=color, alpha=0.6, label=f"{label}: {v.size} realizations")
+    xx = np.linspace(lo, hi, 800)
+    z = 2 / (s_lo + s_hi) * (s_lo * (0.5 - norm.cdf((lo - peak) / s_lo)) + s_hi * (norm.cdf((hi - peak) / s_hi) - 0.5))
+    ss = np.where(xx < peak, s_lo, s_hi)
+    sn = 2 / (np.sqrt(2 * np.pi) * (s_lo + s_hi)) * np.exp(-0.5 * ((xx - peak) / ss) ** 2) / z
+    n = v.size * bw
+    ax.plot(xx, n * (f * sn + (1 - f) / (hi - lo)), color=C_FIT, lw=2,
+            label=rf"{sym} = ${peak:.4g}_{{-{s_lo:.2g}}}^{{+{s_hi:.2g}}}$ s")
+    ax.plot(xx, n * f * sn, color=C_FIT, ls=":", lw=1, label=f"asymmetric Gaussian ({100 * f:.0f}%)")
+    ax.axhline(n * (1 - f) / (hi - lo), color="0.35", ls="--", lw=1, label=f"constant ({100 * (1 - f):.0f}%)")
+    ax.axvline(peak, color=C_FIT, ls=":", lw=1)
+    ax.axvspan(peak - s_lo, peak + s_hi, color=C_FIT, alpha=0.08)
+    ax.set_xlim(lo, hi)
+    ax.legend(fontsize=8, loc="upper right")
+
+
+def _logsplit_hist(ax, v, main, peak, sigma, color, sym, label, fit):
+    """--sigma-dist logsplit: linear histogram of the values with the asymmetric Gaussian of
+    log(sigma) drawn as a density in sigma (p_log(ln x) / x)."""
+    m = np.asarray(main if main is not None else v, float)
+    m = m[np.isfinite(m)]
+    if m.size == 0:
+        m = v
+    edges = np.histogram_bin_edges(v, "auto")
+    ax.hist(v, bins=edges, color="0.75", alpha=0.8, label=f"{label}: all {v.size} realizations")
+    if m.size < v.size:
+        ax.hist(m, bins=edges, color=color, alpha=0.75, label=f"main population (log bin): {m.size}/{v.size}")
+    mu, a, b = fit["m"], fit["s_lo"], fit["s_hi"]
+    xx = np.linspace(max(edges[0], 1e-12), edges[-1], 600)
+    lx = np.log(xx)
+    ss = np.where(lx < mu, a, b)
+    pdf = 2.0 / (np.sqrt(2 * np.pi) * (a + b)) * np.exp(-0.5 * ((lx - mu) / ss) ** 2) / xx
+    bw = edges[1] - edges[0] if edges.size > 1 else 1.0
+    s_lo, s_hi = sigma
+    ax.plot(xx, m.size * bw * pdf, color=C_FIT,
+            label=(rf"{sym} = ${peak:.4g}_{{-{s_lo:.2g}}}^{{+{s_hi:.2g}}}$ s  "
+                   rf"(asym. Gaussian in log, KS p = {fit['ks_p']:.2g})"))
+    ax.axvline(peak, color=C_FIT, ls=":", lw=1)
+    ax.axvspan(peak - s_lo, peak + s_hi, color=C_FIT, alpha=0.08)
+    ax.legend(fontsize=8, loc="upper right")
+
+
+def _mc_hist(ax, values, main, mean, sigma, second, color, xlabel, sym, label, splitconst=None,
+             logsplit=None):
     """
     Histogram of the main population with fine bins and its Gaussian; if values
     fall outside it, an inset shows the full distribution and the legend reports
@@ -231,6 +284,12 @@ def _mc_hist(ax, values, main, mean, sigma, second, color, xlabel, sym, label):
     ax.set_xlabel(xlabel)
     ax.set_ylabel("Counts")
     if v.size == 0:
+        return
+    if splitconst is not None:
+        _splitconst_hist(ax, v, mean, sigma, color, sym, label, splitconst)
+        return
+    if logsplit is not None:
+        _logsplit_hist(ax, v, main, mean, sigma, color, sym, label, logsplit)
         return
     m = np.asarray(main if main is not None else v, float)
     m = m[np.isfinite(m)]
