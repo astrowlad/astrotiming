@@ -190,6 +190,13 @@ def _read_gti(hdul, events=None, ccd_column=None):
                 if h.name.upper() in (f"STDGTI{ccd:02d}", f"STDGTI{ccd}"):
                     chosen = [h]
                     break
+            if chosen:
+                # GTI tables written by a time filter (e.g. evselect with the flare GTI,
+                # extensions GTI0xxyy with CCDID): the events exist only inside them, so
+                # they are intersected with the standard GTI of the same CCD (otherwise
+                # the removed flares would look like intervals with no counts)
+                chosen += [h for h in gti_hdus if not h.name.upper().startswith("STDGTI")
+                           and h.header.get("CCDID") == ccd]
         gti_hdus = chosen or std
         gtis = [np.column_stack([h.data["START"], h.data["STOP"]]) for h in gti_hdus]
         g = gtis[0]
@@ -238,7 +245,9 @@ def _energy_keV(hdul, ev, telescope, instrument, energy_column=None,
         lut_lo[eb_ch] = lo
         lut_hi[eb_ch] = hi
         return lut_lo[ch], lut_hi[ch]
-    # 3) PI/PHA with linear calibration
+    # 3) PI/PHA with linear calibration: PI (gain-corrected channels) first, raw PHA only if
+    #    there is no PI (XMM files have both: PHA is the uncalibrated ADC channel)
+    chan_name = _col(ev, "PI") or chan_name
     if chan_name is None:
         return None, None
     if pi_gain is None:

@@ -162,7 +162,7 @@ python3 -m pytest tests/
 ```
 
 `test_equivalence.py` (light curves, CCF sign, simulation), `test_trigger.py` (Poisson intervals,
-false-alarm rate, injected burst), `test_binned.py` and `test_grid_io.py` (input formats).
+false-alarm rate, injected burst), `test_binned.py`, `test_grid_io.py` and `test_xmm_io.py` (input formats: binned curves, GRID, XMM energies and flare GTIs).
 `tests/make_synthetic.py` writes synthetic event files with known lags.
 
 ## Method in one paragraph
