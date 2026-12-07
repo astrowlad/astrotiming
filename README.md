@@ -192,3 +192,11 @@ recognition, `auto` from pilot realizations, `manual`, `learned`, `maximum`); er
 simulated from the light curves). Transients: core window plus padding filled with simulated
 background where data are missing; persistent sources: GTIs. Details and references in the
 [manual](manual/Manual.pdf); trigger statistics from Leone et al. 2025, A&A (arXiv:2506.04014).
+
+@article{Leone_2025,
+   title={Time domain astrophysics with transient sources: Delay estimate via Cross Correlation Function techniques},
+   volume={701},
+   ISSN={1432-0746},
+   url={http://dx.doi.org/10.1051/0004-6361/202453054},
+   DOI={10.1051/0004-6361/202453054},
+   journal={Astronomy &amp; Astrophysics},
