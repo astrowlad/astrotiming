@@ -1,5 +1,20 @@
 # delays v3
 
+## Scientific Citation and Collaboration
+
+If you use astrotiming, its algorithms, or any part of its
+methodology in your scientific research, please acknowledge
+its use and cite the associated scientific publications
+listed in the CITATION.cff file.
+
+Researchers using this pipeline are also encouraged to
+contact the author for potential scientific collaborations.
+I would be happy to contribute to the data analysis,
+methodological implementation, and scientific interpretation
+of the results obtained with the pipeline, with the
+possibility of participating as a co-author in the resulting
+scientific publications, where appropriate.
+
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24785143.svg)](https://doi.org/10.5281/zenodo.24785143)
 
 Time lags and variability time scales from photon event files of high-energy instruments
