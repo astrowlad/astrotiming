@@ -1,3 +1,12 @@
+<p align="center">
+  <img src="logo.png" alt="AstroTiming Logo" width="300">
+</p>
+
+<h1 align="center">AstroTiming</h1>
+
+<p align="center">
+  Time-Domain Astrophysics Toolkit
+</p>
 # delays v3
 
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24785143.svg)](https://doi.org/10.5281/zenodo.24785143)
