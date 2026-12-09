@@ -1,29 +1,4 @@
-<p align="center">
-  <img src="logo.jpg" alt="AstroTiming Logo" width="300">
-</p>
-
-<h1 align="center">AstroTiming</h1>
-
-<p align="center">
-  Time-Domain Astrophysics Toolkit
-</p>
-
 # delays v3
-
-## Scientific Citation and Collaboration
-
-If you use astrotiming, its algorithms, or any part of its
-methodology in your scientific research, please acknowledge
-its use and cite the associated scientific publications
-listed in the CITATION.cff file.
-
-Researchers using this pipeline are also encouraged to
-contact the author for potential scientific collaborations.
-I would be happy to contribute to the data analysis,
-methodological implementation, and scientific interpretation
-of the results obtained with the pipeline, with the
-possibility of participating as a co-author in the resulting
-scientific publications, where appropriate.
 
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24785143.svg)](https://doi.org/10.5281/zenodo.24785143)
 
@@ -202,11 +177,3 @@ recognition, `auto` from pilot realizations, `manual`, `learned`, `maximum`); er
 simulated from the light curves). Transients: core window plus padding filled with simulated
 background where data are missing; persistent sources: GTIs. Details and references in the
 [manual](manual/Manual.pdf); trigger statistics from Leone et al. 2025, A&A (arXiv:2506.04014).
-
-@article{Leone_2025,
-   title={Time domain astrophysics with transient sources: Delay estimate via Cross Correlation Function techniques},
-   volume={701},
-   ISSN={1432-0746},
-   url={http://dx.doi.org/10.1051/0004-6361/202453054},
-   DOI={10.1051/0004-6361/202453054},
-   journal={Astronomy &amp; Astrophysics},

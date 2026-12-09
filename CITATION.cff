@@ -70,7 +70,3 @@ references:
       - type: other
         value: "arXiv:2506.04014"
         description: "arXiv version"
-   publisher={EDP Sciences},
-   author={Leone, W. and Burderi, L. and di Salvo, T. and Anitra, A. and Sanna, A. and Riggio, A. and Iaria, R. and Fiore, F. and Longo, F. and Ďuríšková, M. and Tsvetkova, A. and Maraventano, C. and Miceli, C.},
-   year={2025},
-   month=Sept, pages={A50} }

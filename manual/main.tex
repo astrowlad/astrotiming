@@ -116,23 +116,14 @@
 % ---------------------------------------------------------------- title page
 \begin{titlepage}
 \thispagestyle{empty}
-\begin{tikzpicture}[remember picture,overlay]
-  \fill[accent] (current page.north west) rectangle ([yshift=-9.2cm]current page.north east);
-  % decorative light curves
-  \begin{scope}[shift={([xshift=1.2cm,yshift=-7.6cm]current page.north west)}]
-    \draw[white,opacity=0.35,line width=0.8pt,domain=0:18.6,samples=400,smooth]
-      plot (\x,{0.35+2.2*exp(-((\x-6.2)^2)/0.9)+1.4*exp(-((\x-9.4)^2)/1.6)+0.9*exp(-((\x-13.2)^2)/1.1)});
-    \draw[white,opacity=0.75,line width=1.1pt,domain=0:18.6,samples=400,smooth]
-      plot (\x,{0.2+2.2*exp(-((\x-6.7)^2)/0.9)+1.4*exp(-((\x-9.9)^2)/1.6)+0.9*exp(-((\x-13.7)^2)/1.1)});
-    \draw[white,opacity=0.9,-{Stealth[length=6pt]},line width=0.8pt] (6.2,2.95) -- node[above,font=\small\itshape]{$\tau$} (6.7,2.95);
-  \end{scope}
-  \node[anchor=north west,text=white,font=\fontsize{44}{48}\selectfont\bfseries]
-    at ([xshift=2.6cm,yshift=-2.0cm]current page.north west) {delays v3};
-  \node[anchor=north west,text=white,font=\Large]
-    at ([xshift=2.65cm,yshift=-3.75cm]current page.north west) {User Manual};
-\end{tikzpicture}
-
-\vspace*{9.4cm}
+\begin{center}
+  \includegraphics[width=0.76\linewidth]{astrotiming-logo.png}\par
+  \vspace{0.6em}
+  {\LARGE\bfseries\color{accent} User Manual\par}
+  \vspace{0.25em}
+  {\large\color{muted} delays v3\par}
+\end{center}
+\vspace{1.1em}
 {\Large\bfseries Time lags and variability between energy bands\\[2pt] from FITS event files\par}
 \vspace{1.2em}
 {\large\color{muted} Transient and persistent sources \enspace\textbullet\enspace Fermi, XMM-Newton, NICER, NuSTAR, Insight-HXMT and more\par}
